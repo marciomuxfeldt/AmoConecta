@@ -2,18 +2,30 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Clock3 } from "lucide-react";
 
 const STALE_AFTER_MS = 15 * 60_000;
+export const COMPLETED_CAMPAIGN_METRICS_WARN_AFTER_MS =
+  6 * 60 * 60_000 + STALE_AFTER_MS;
 
 function relativeAge(ageMs: number): string {
   const minutes = Math.floor(Math.max(0, ageMs) / 60_000);
   if (minutes === 0) return "menos de 1 minuto";
-  return `${minutes} ${minutes === 1 ? "minuto" : "minutos"}`;
+  if (minutes < 60) {
+    return `${minutes} ${minutes === 1 ? "minuto" : "minutos"}`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return `${hours} ${hours === 1 ? "hora" : "horas"}`;
+  }
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? "dia" : "dias"}`;
 }
 
 export function MetricFreshness({
   calculadoEm,
+  warnAfterMs = STALE_AFTER_MS,
   testId = "status-metric-freshness",
 }: {
   calculadoEm?: string | Date | null;
+  warnAfterMs?: number;
   testId?: string;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -53,7 +65,7 @@ export function MetricFreshness({
   }
 
   const ageMs = now - timestamp;
-  if (ageMs > STALE_AFTER_MS) {
+  if (ageMs > warnAfterMs) {
     return (
       <p
         className="mt-2 inline-flex items-center gap-1.5 rounded-lg border-2 border-[#e8c56f] bg-[#fff7dc] px-2.5 py-1.5 text-[11px] font-bold leading-5 text-[#74561c]"

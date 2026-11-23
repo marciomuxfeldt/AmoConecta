@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MetricFreshness } from "./MetricFreshness";
+import {
+  COMPLETED_CAMPAIGN_METRICS_WARN_AFTER_MS,
+  MetricFreshness,
+} from "./MetricFreshness";
 
 afterEach(() => {
   cleanup();
@@ -60,6 +63,38 @@ describe("metric freshness status", () => {
     );
     expect(screen.getByTestId("freshness").textContent).toContain(
       "O worker pode ter parado de calcular.",
+    );
+    expect(screen.getByTestId("freshness").getAttribute("role")).toBe("alert");
+  });
+
+  it("shows completed campaign ages in hours without a false stale warning", () => {
+    const now = new Date("2026-11-22T12:00:00.000Z");
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const { rerender } = render(
+      <MetricFreshness
+        calculadoEm={new Date(now.getTime() - 6 * 60 * 60_000)}
+        warnAfterMs={COMPLETED_CAMPAIGN_METRICS_WARN_AFTER_MS}
+        testId="freshness"
+      />,
+    );
+
+    expect(screen.getByTestId("freshness").textContent).toContain(
+      "Atualizado há 6 horas.",
+    );
+    expect(screen.getByTestId("freshness").getAttribute("role")).toBe("status");
+
+    rerender(
+      <MetricFreshness
+        calculadoEm={new Date(
+          now.getTime() - COMPLETED_CAMPAIGN_METRICS_WARN_AFTER_MS - 1,
+        )}
+        warnAfterMs={COMPLETED_CAMPAIGN_METRICS_WARN_AFTER_MS}
+        testId="freshness"
+      />,
+    );
+    expect(screen.getByTestId("freshness").textContent).toContain(
+      "Dados desatualizados",
     );
     expect(screen.getByTestId("freshness").getAttribute("role")).toBe("alert");
   });

@@ -1,8 +1,10 @@
 import { supabaseAdminClient } from "./supabase";
 
-export const CAMPAIGN_METRICS_MIN_REFRESH_INTERVAL_MS = 3 * 60_000;
+export const CAMPAIGN_METRICS_REPUTATION_REFRESH_INTERVAL_MS = 3 * 60_000;
+export const CAMPAIGN_METRICS_ACTIVE_ROLLUP_REFRESH_INTERVAL_MS = 10 * 60_000;
+export const CAMPAIGN_METRICS_COMPLETED_ROLLUP_REFRESH_INTERVAL_MS = 6 * 60 * 60_000;
 export const CAMPAIGN_WORKER_CYCLE_BUDGET_MS = 60_000;
-export const CAMPAIGN_METRICS_REFRESH_BUDGET_MS = 30_000;
+export const CAMPAIGN_METRICS_REFRESH_BUDGET_MS = 45_000;
 export const CAMPAIGN_METRICS_REFRESH_HEADROOM_MS = 5_000;
 
 type CampaignEmailRollup = {
@@ -22,6 +24,7 @@ type CampaignEmailRollup = {
 
 type CacheCampaignRow = {
   id: string;
+  status: string;
 };
 
 type CacheTimestampRow = {
@@ -49,34 +52,26 @@ const emptyRollup = (campanhaId: string): CampaignEmailRollup => ({
   descadastros: 0,
 });
 
-function isFresh(calculadoEm: unknown, now: number): calculadoEm is string {
+function isFresh(
+  calculadoEm: unknown,
+  now: number,
+  refreshIntervalMs: number,
+): calculadoEm is string {
   if (typeof calculadoEm !== "string") return false;
   const calculatedAt = Date.parse(calculadoEm);
   const age = now - calculatedAt;
   return Number.isFinite(calculatedAt) && age >= 0 &&
-    age < CAMPAIGN_METRICS_MIN_REFRESH_INTERVAL_MS;
+    age < refreshIntervalMs;
 }
 
-function cacheIsCompleteAndFresh(
-  campaignIds: string[],
+function getRollupCache(
   cachedRows: CacheTimestampRow[],
-  now: number,
-): boolean {
-  const expectedCount = campaignIds.length * 2;
-  if (cachedRows.length !== expectedCount) return false;
-
-  const cache = new Map(
+): Map<string, string> {
+  return new Map(
     cachedRows.map((row) => [
       `${row.campanha_id}:${row.is_lembrete}`,
       row.calculado_em,
     ]),
-  );
-  if (cache.size !== expectedCount) return false;
-
-  return campaignIds.every((campaignId) =>
-    [false, true].every((isReminder) =>
-      isFresh(cache.get(`${campaignId}:${isReminder}`), now),
-    ),
   );
 }
 
@@ -105,7 +100,7 @@ export async function refreshCampaignMetricsCache(
   );
   const [campaignResult, rollupCacheResult, reputationCacheResult] =
     await Promise.all([
-      client.from("campanha").select("id").abortSignal(signal),
+      client.from("campanha").select("id,status").abortSignal(signal),
       client.from("campaign_email_rollup_cache")
         .select("campanha_id,is_lembrete,calculado_em")
         .abortSignal(signal),
@@ -120,58 +115,94 @@ export async function refreshCampaignMetricsCache(
   if (rollupCacheResult.error) throw rollupCacheResult.error;
   if (reputationCacheResult.error) throw reputationCacheResult.error;
 
-  const campaignIds = ((campaignResult.data ?? []) as CacheCampaignRow[])
-    .map((row) => row.id);
+  const campaigns = (campaignResult.data ?? []) as CacheCampaignRow[];
   const cachedRollups = (rollupCacheResult.data ?? []) as CacheTimestampRow[];
+  const rollupCache = getRollupCache(cachedRollups);
   const now = Date.now();
-  const rollupsFresh = cacheIsCompleteAndFresh(campaignIds, cachedRollups, now);
+  const campaignsToRefresh = campaigns.filter((campaign) => {
+    const refreshIntervalMs = campaign.status === "concluida"
+      ? CAMPAIGN_METRICS_COMPLETED_ROLLUP_REFRESH_INTERVAL_MS
+      : CAMPAIGN_METRICS_ACTIVE_ROLLUP_REFRESH_INTERVAL_MS;
+    return [false, true].some((isReminder) =>
+      !isFresh(
+        rollupCache.get(`${campaign.id}:${isReminder}`),
+        now,
+        refreshIntervalMs,
+      ),
+    );
+  });
   const reputationFresh = isFresh(
     reputationCacheResult.data?.calculado_em,
     now,
+    CAMPAIGN_METRICS_REPUTATION_REFRESH_INTERVAL_MS,
   );
-  if (rollupsFresh && reputationFresh) {
+  if (campaignsToRefresh.length === 0 && reputationFresh) {
     return { status: "skipped", reason: "minimum_interval" };
   }
 
-  const remaining = CAMPAIGN_WORKER_CYCLE_BUDGET_MS -
-    (Date.now() - cycleStartedAt);
-  if (remaining <= minimumStartHeadroom) {
-    return { status: "skipped", reason: "cycle_budget" };
-  }
-  const refreshSignal = AbortSignal.timeout(
-    Math.min(
-      CAMPAIGN_METRICS_REFRESH_BUDGET_MS,
-      remaining - CAMPAIGN_METRICS_REFRESH_HEADROOM_MS,
-    ),
+  const campaignIds = campaignsToRefresh.map((campaign) => campaign.id);
+  const campaignIdsSet = new Set(campaignIds);
+  const reminderChecks = await Promise.all(
+    campaignIds.map(async (campaignId) => {
+      const { data, error } = await client
+        .from("destinatario")
+        .select("id")
+        .eq("campanha_id", campaignId)
+        .eq("is_lembrete", true)
+        .limit(1)
+        .abortSignal(signal)
+        .maybeSingle();
+      if (error) throw error;
+      return data ? campaignId : null;
+    }),
+  );
+  const reminderCampaignIds = reminderChecks.filter(
+    (campaignId): campaignId is string => campaignId !== null,
   );
 
-  const campaignIdsSet = new Set(campaignIds);
   const rollups = new Map<string, CampaignEmailRollup>();
-  for (const isReminder of [false, true]) {
-    if (campaignIds.length === 0) break;
+  if (campaignIds.length > 0) {
     const { data, error } = await client.rpc("campaign_email_rollups", {
       p_campaign_ids: campaignIds,
-      p_is_reminder: isReminder,
-    }).abortSignal(refreshSignal);
+      p_is_reminder: false,
+    }).abortSignal(signal);
     if (error) throw error;
     for (const row of (data ?? []) as CampaignEmailRollup[]) {
       if (!campaignIdsSet.has(row.campanha_id)) {
         throw new Error("O rollup retornou uma campanha fora da lista atual.");
       }
-      rollups.set(`${row.campanha_id}:${isReminder}`, row);
+      rollups.set(`${row.campanha_id}:false`, row);
     }
   }
 
-  const { data: reputation, error: reputationError } = await client
-    .rpc("account_campaign_reputation_counts_14d")
-    .abortSignal(refreshSignal);
-  if (reputationError) throw reputationError;
-  if (!isRecord(reputation)) {
-    throw new Error("A métrica consolidada de reputação retornou um valor inválido.");
+  if (reminderCampaignIds.length > 0) {
+    const { data, error } = await client.rpc("campaign_email_rollups", {
+      p_campaign_ids: reminderCampaignIds,
+      p_is_reminder: true,
+    }).abortSignal(signal);
+    if (error) throw error;
+    for (const row of (data ?? []) as CampaignEmailRollup[]) {
+      if (!reminderCampaignIds.includes(row.campanha_id)) {
+        throw new Error("O rollup de lembretes retornou uma campanha fora da lista.");
+      }
+      rollups.set(`${row.campanha_id}:true`, row);
+    }
+  }
+
+  let reputation: Record<string, unknown> | null = null;
+  if (!reputationFresh) {
+    const { data, error } = await client
+      .rpc("account_campaign_reputation_counts_14d")
+      .abortSignal(signal);
+    if (error) throw error;
+    if (!isRecord(data)) {
+      throw new Error("A métrica consolidada de reputação retornou um valor inválido.");
+    }
+    reputation = data;
   }
 
   const calculatedAt = new Date().toISOString();
-  const rollupRows = campaignIds.flatMap((campaignId) =>
+  const rollupRows = campaignsToRefresh.flatMap(({ id: campaignId }) =>
     [false, true].map((isReminder) => ({
       ...(rollups.get(`${campaignId}:${isReminder}`) ??
         emptyRollup(campaignId)),
@@ -181,22 +212,15 @@ export async function refreshCampaignMetricsCache(
     })),
   );
 
-  if (rollupRows.length > 0) {
-    const { error } = await client
-      .from("campaign_email_rollup_cache")
-      .upsert(rollupRows, { onConflict: "campanha_id,is_lembrete" })
-      .abortSignal(refreshSignal);
-    if (error) throw error;
-  }
+  const { error: persistenceError } = await client
+    .rpc("persist_campaign_metrics_cache", {
+      p_rollups: rollupRows,
+      p_reputation: reputation ?? {},
+      p_update_reputation: reputation !== null,
+      p_calculated_at: calculatedAt,
+    })
+    .abortSignal(signal);
+  if (persistenceError) throw persistenceError;
 
-  const { error: accountUpsertError } = await client
-    .from("account_campaign_reputation_cache")
-    .upsert(
-      { id: 1, metricas: reputation, calculado_em: calculatedAt },
-      { onConflict: "id" },
-    )
-    .abortSignal(refreshSignal);
-  if (accountUpsertError) throw accountUpsertError;
-
-  return { status: "refreshed", campaigns: campaignIds.length };
+  return { status: "refreshed", campaigns: campaignsToRefresh.length };
 }

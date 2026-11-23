@@ -27,7 +27,10 @@ import {
 } from 'lucide-react';
 import { Link, useLocation } from 'wouter';
 import { AccountReputationCard } from '../components/AccountReputationCard';
-import { MetricFreshness } from '../components/MetricFreshness';
+import {
+  COMPLETED_CAMPAIGN_METRICS_WARN_AFTER_MS,
+  MetricFreshness,
+} from '../components/MetricFreshness';
 import { ScrollConfirmation } from '../components/ScrollConfirmation';
 import {
   CampaignStatus,
@@ -511,7 +514,7 @@ function CampaignTable({ campaigns }: { campaigns: CampaignListItem[] }) {
             <p className="truncate text-sm font-extrabold text-[#263044]" data-testid={`text-campaign-name-${campaign.id}`}>{campaign.nome}</p>
             <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.08em] text-[#99959a]">Criada em {formatDate(campaign.criado_em)}</p>
             {campaign.criado_por_nome || campaign.criado_por_email ? <p className="mt-1 truncate text-[11px] font-semibold text-[#777984]" data-testid={`text-campaign-creator-${campaign.id}`}>Criada por {campaign.criado_por_nome ?? campaign.criado_por_email}{campaign.criado_por_nome && campaign.criado_por_email ? ` · ${campaign.criado_por_email}` : ''}</p> : null}
-            <MetricFreshness calculadoEm={campaign.metricas_calculadas_em} testId={`status-campaign-metrics-${campaign.id}`} />
+            <MetricFreshness calculadoEm={campaign.metricas_calculadas_em} warnAfterMs={campaign.status === CampaignStatus.concluida ? COMPLETED_CAMPAIGN_METRICS_WARN_AFTER_MS : undefined} testId={`status-campaign-metrics-${campaign.id}`} />
           </div>
           <div><StatusPill status={campaign.status} /></div>
           <div><span className="text-sm font-bold tabular-nums text-[#263044]">{campaign.destinatarios_total == null ? '—' : formatNumber(campaign.destinatarios_total)}</span><span className="mt-1 block font-mono text-[9px] uppercase text-[#aaa3a1] md:hidden">destinatários</span></div>
@@ -1999,6 +2002,7 @@ export function ImportPanel({ campaignId }: { campaignId: string }) {
 
 export function RecipientSummaryPanel({
   summary,
+  campaignStatus,
   loading,
   onClear,
   confirmClear,
@@ -2009,6 +2013,7 @@ export function RecipientSummaryPanel({
   clearError,
 }: {
   summary?: CampaignRecipientSummary;
+  campaignStatus?: CampaignStatus;
   loading: boolean;
   onClear: () => void;
   confirmClear: boolean;
@@ -2138,8 +2143,8 @@ export function RecipientSummaryPanel({
                 <h3 className="text-sm font-extrabold text-[#263044]">Resultados do envio</h3>
                 <p className="mt-1 text-xs text-[#7d7e87]">Enviados usam o total da lista; entregues e bounces usam enviados; abertura, clique, reclamação e descadastro usam entregues.</p>
                 <p className="mt-1 text-xs text-[#7d7e87]">O status atual mostra a situação de agora; a entrega confirmada em algum momento inclui quem recebeu a mensagem antes de mudar para bounce.</p>
-                <MetricFreshness calculadoEm={summary?.metricas_email_calculado_em} testId="status-campaign-email-metrics-freshness" />
-                <MetricFreshness calculadoEm={summary?.metricas_email_lembrete_calculado_em} testId="status-campaign-reminder-metrics-freshness" />
+                <MetricFreshness calculadoEm={summary?.metricas_email_calculado_em} warnAfterMs={campaignStatus === CampaignStatus.concluida ? COMPLETED_CAMPAIGN_METRICS_WARN_AFTER_MS : undefined} testId="status-campaign-email-metrics-freshness" />
+                <MetricFreshness calculadoEm={summary?.metricas_email_lembrete_calculado_em} warnAfterMs={campaignStatus === CampaignStatus.concluida ? COMPLETED_CAMPAIGN_METRICS_WARN_AFTER_MS : undefined} testId="status-campaign-reminder-metrics-freshness" />
               </div>
             </div>
             {!summary?.metricas_email_calculado_em && (
@@ -2227,6 +2232,7 @@ export function RecipientSummaryPanel({
 
 function CampaignRecipientsBlock({
   campaignId,
+  campaignStatus,
   summary,
   loading,
   onClear,
@@ -2238,6 +2244,7 @@ function CampaignRecipientsBlock({
   clearError,
 }: {
   campaignId: string;
+  campaignStatus?: CampaignStatus;
   summary?: CampaignRecipientSummary;
   loading: boolean;
   onClear: () => void;
@@ -2258,6 +2265,7 @@ function CampaignRecipientsBlock({
       <ImportPanel campaignId={campaignId} />
       <RecipientSummaryPanel
         summary={summary}
+        campaignStatus={campaignStatus}
         loading={loading}
         onClear={onClear}
         confirmClear={confirmClear}
@@ -2641,6 +2649,7 @@ export function NewCampaignPage({ user }: { user: SessionUser }) {
             recipientSection={
               <CampaignRecipientsBlock
                 campaignId={draftId}
+                campaignStatus={createDraft.data.status}
                 summary={recipientSummaryQuery.data}
                 loading={recipientSummaryQuery.isLoading}
                 onClear={clearCurrentDraftRecipients}
@@ -3106,6 +3115,7 @@ export function CampaignDetailPage({ user, campaignId }: { user: SessionUser; ca
              recipientSection={
                <CampaignRecipientsBlock
                  campaignId={campaignId}
+                  campaignStatus={campaign.status}
                  summary={recipientSummaryQuery.data}
                  loading={recipientSummaryQuery.isLoading}
                  onClear={clearCurrentRecipients}

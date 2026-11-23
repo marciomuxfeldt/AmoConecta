@@ -8,6 +8,14 @@ const migration = await readFile(
   new URL("../../../../supabase/migrations/202611220028_campaign_metrics_scale.sql", import.meta.url),
   "utf8",
 );
+const atomicWriteMigration = await readFile(
+  new URL("../../../../supabase/migrations/202611230029_campaign_metrics_cache_atomic_write.sql", import.meta.url),
+  "utf8",
+);
+const scenarioVerification = await readFile(
+  new URL("../../../../supabase/verification/campaign_metrics_refresh_scenarios.sql", import.meta.url),
+  "utf8",
+);
 const normalizeMigration = await readFile(
   new URL("../../../../supabase/migrations/202610050020_email_validation.sql", import.meta.url),
   "utf8",
@@ -35,6 +43,7 @@ before(async () => {
     CREATE ROLE service_role;
     CREATE TABLE campanha (
       id uuid PRIMARY KEY,
+      status text NOT NULL DEFAULT 'concluida',
       incluir_desengajados boolean NOT NULL DEFAULT false
     );
     CREATE TABLE destinatario (
@@ -84,7 +93,9 @@ before(async () => {
   await db.exec(rollupMigration.slice(rollupStart, rollupEnd));
 
   await db.exec(`
-    INSERT INTO campanha(id) VALUES ('${campaignA}'),('${campaignB}');
+    INSERT INTO campanha(id,status) VALUES
+      ('${campaignA}','enviando'),
+      ('${campaignB}','concluida');
     INSERT INTO destinatario(
       id,campanha_id,email,status,is_lembrete,enviado_em,entregue_em,resend_email_id
     ) VALUES
@@ -110,6 +121,8 @@ before(async () => {
       result.fields.some((field) => field.name === "campaign_cache_rows"),
     )
     .at(-1)?.rows?.[0];
+
+  await db.exec(atomicWriteMigration);
 });
 
 after(() => db.close());
@@ -210,4 +223,151 @@ test("cache tables are private to the worker service role", async () => {
     assert.equal(rows[0].authenticated_select, false);
     assert.equal(rows[0].service_select, true);
   }
+});
+
+test("atomic cache writer rolls back both tables when the second upsert fails", async () => {
+  const { rows: originalRollups } = await db.query(
+    `SELECT enviados,calculado_em
+     FROM public.campaign_email_rollup_cache
+     WHERE campanha_id=$1 AND is_lembrete=false`,
+    [campaignA],
+  );
+  const { rows: originalReputation } = await db.query(
+    "SELECT metricas,calculado_em FROM public.account_campaign_reputation_cache WHERE id=1",
+  );
+  assert.equal(originalRollups.length, 1);
+  assert.equal(originalReputation.length, 1);
+
+  await db.exec(`
+    CREATE FUNCTION public.test_reject_reputation_cache_write()
+    RETURNS trigger
+    LANGUAGE plpgsql
+    AS $trigger$
+    BEGIN
+      IF NEW.metricas ->> 'force_failure' = 'true' THEN
+        RAISE EXCEPTION 'forced test failure after rollup upsert';
+      END IF;
+      RETURN NEW;
+    END;
+    $trigger$;
+    CREATE TRIGGER test_reject_reputation_cache_write
+      BEFORE INSERT OR UPDATE ON public.account_campaign_reputation_cache
+      FOR EACH ROW
+      EXECUTE FUNCTION public.test_reject_reputation_cache_write();
+  `);
+
+  const nextCalculatedAt = "2026-11-23T12:00:00.000Z";
+  const changedRollup = {
+    campanha_id: campaignA,
+    is_lembrete: false,
+    destinatarios: 1,
+    enviados: 999,
+    entregues: 1,
+    aberturas: 0,
+    cliques: 0,
+    bounces: 0,
+    bouncesPermanentes: 0,
+    bouncesTemporarios: 0,
+    bouncesIndeterminados: 0,
+    reclamacoes: 0,
+    descadastros: 0,
+  };
+
+  await assert.rejects(
+    db.query(
+      `SELECT public.persist_campaign_metrics_cache(
+        $1::jsonb,$2::jsonb,true,$3::timestamptz
+      )`,
+      [
+        JSON.stringify([changedRollup]),
+        JSON.stringify({ force_failure: true }),
+        nextCalculatedAt,
+      ],
+    ),
+    /forced test failure after rollup upsert/u,
+  );
+
+  await db.exec(`
+    DROP TRIGGER test_reject_reputation_cache_write
+      ON public.account_campaign_reputation_cache;
+    DROP FUNCTION public.test_reject_reputation_cache_write();
+  `);
+
+  const { rows: rollupsAfterFailure } = await db.query(
+    `SELECT enviados,calculado_em
+     FROM public.campaign_email_rollup_cache
+     WHERE campanha_id=$1 AND is_lembrete=false`,
+    [campaignA],
+  );
+  const { rows: reputationAfterFailure } = await db.query(
+    "SELECT metricas,calculado_em FROM public.account_campaign_reputation_cache WHERE id=1",
+  );
+  assert.deepEqual(rollupsAfterFailure, originalRollups);
+  assert.deepEqual(reputationAfterFailure, originalReputation);
+
+  const { rows: privilegeRows } = await db.query(`
+    SELECT
+      has_function_privilege(
+        'anon',
+        'public.persist_campaign_metrics_cache(jsonb,jsonb,boolean,timestamptz)',
+        'EXECUTE'
+      ) AS anon_execute,
+      has_function_privilege(
+        'authenticated',
+        'public.persist_campaign_metrics_cache(jsonb,jsonb,boolean,timestamptz)',
+        'EXECUTE'
+      ) AS authenticated_execute,
+      has_function_privilege(
+        'service_role',
+        'public.persist_campaign_metrics_cache(jsonb,jsonb,boolean,timestamptz)',
+        'EXECUTE'
+      ) AS service_execute
+  `);
+  assert.equal(privilegeRows[0].anon_execute, false);
+  assert.equal(privilegeRows[0].authenticated_execute, false);
+  assert.equal(privilegeRows[0].service_execute, true);
+
+  const { rows: successRows } = await db.query(
+    `SELECT public.persist_campaign_metrics_cache(
+      $1::jsonb,$2::jsonb,true,$3::timestamptz
+    )`,
+    [
+      JSON.stringify([changedRollup]),
+      JSON.stringify({ updated: true }),
+      nextCalculatedAt,
+    ],
+  );
+  assert.ok(successRows);
+
+  const { rows: committedRollup } = await db.query(
+    `SELECT enviados,calculado_em
+     FROM public.campaign_email_rollup_cache
+     WHERE campanha_id=$1 AND is_lembrete=false`,
+    [campaignA],
+  );
+  const { rows: committedReputation } = await db.query(
+    "SELECT metricas,calculado_em FROM public.account_campaign_reputation_cache WHERE id=1",
+  );
+  assert.equal(Number(committedRollup[0].enviados), 999);
+  assert.equal(new Date(committedRollup[0].calculado_em).toISOString(), nextCalculatedAt);
+  assert.deepEqual(committedReputation[0].metricas, { updated: true });
+  assert.equal(new Date(committedReputation[0].calculado_em).toISOString(), nextCalculatedAt);
+});
+
+test("timing verification reports typical and full cycles in one final result", async () => {
+  const results = await db.exec(scenarioVerification);
+  const timing = results
+    .filter((result) =>
+      result.fields.some((field) => field.name === "total_ms"),
+    )
+    .at(-1)?.rows;
+
+  assert.ok(timing);
+  assert.deepEqual(timing.map((row) => row.scenario), [
+    "ciclo_tipico",
+    "ciclo_completo",
+  ]);
+  assert.equal(Number(timing[0].campanhas), 1);
+  assert.equal(Number(timing[1].campanhas), 2);
+  assert.ok(timing.every((row) => Number(row.total_ms) >= 0));
 });
