@@ -648,6 +648,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "502":
+          description: Falha ao carregar a listagem de campanhas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetailedError"
     post:
       operationId: createCampaign
       tags: [campaigns]
@@ -1997,7 +2003,7 @@ components:
           type: string
         status:
           type: string
-          enum: [rascunho, agendada, enviando, pausada, concluida]
+          enum: [rascunho, agendada, enviando, pausada, concluida, cancelada]
         enviados:
           type: ["integer", "null"]
         entregues:

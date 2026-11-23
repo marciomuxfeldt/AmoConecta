@@ -547,7 +547,7 @@ async function findCampaign(campaignId: string) {
   return data;
 }
 
-router.get("/campaigns", async (req, res) => {
+router.get("/campaigns", async (req, res): Promise<void> => {
   try {
     const session = await getSupabaseUser(req, res);
     if (!session) {
@@ -564,7 +564,11 @@ router.get("/campaigns", async (req, res) => {
 
     if (error) {
       logSupabaseError(req, "Supabase campaign listing failed", error);
-      res.status(502).json({ error: "Não foi possível carregar as campanhas." });
+      res.status(502).json({
+        error: "Não foi possível carregar as campanhas.",
+        request_id: String(req.id),
+        technical_error: getPublicTechnicalError(error),
+      });
       return;
     }
 
@@ -586,7 +590,11 @@ router.get("/campaigns", async (req, res) => {
     res.json(ListCampaignsResponse.parse(campaignsWithRecipientCounts));
   } catch (error) {
     logSupabaseError(req, "Campaign listing failed", error);
-    res.status(502).json({ error: "Não foi possível carregar as campanhas." });
+    res.status(502).json({
+      error: "Não foi possível carregar as campanhas.",
+      request_id: String(req.id),
+      technical_error: getPublicTechnicalError(error),
+    });
   }
 });
 

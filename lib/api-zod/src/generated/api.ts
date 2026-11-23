@@ -469,7 +469,7 @@ export const listCampaignsResponseDestinatariosTotalMin = 0;
 export const ListCampaignsResponseItem = zod.object({
   "id": zod.string().uuid(),
   "nome": zod.string(),
-  "status": zod.enum(['rascunho', 'agendada', 'enviando', 'pausada', 'concluida']),
+  "status": zod.enum(['rascunho', 'agendada', 'enviando', 'pausada', 'concluida', 'cancelada']),
   "enviados": zod.number().int().nullable(),
   "entregues": zod.number().int().nullable(),
   "abertos": zod.number().int().nullable(),

@@ -198,6 +198,7 @@ export const CampaignListItemStatus = {
   enviando: 'enviando',
   pausada: 'pausada',
   concluida: 'concluida',
+  cancelada: 'cancelada',
 } as const;
 
 export interface CampaignListItem {
