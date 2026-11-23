@@ -2042,6 +2042,21 @@ components:
         - criado_em
         - criado_por_nome
         - criado_por_email
+    CampaignRecipientStatus:
+      type: string
+      enum:
+        - pendente
+        - processando
+        - enviado
+        - entregue
+        - aberto
+        - clicado
+        - bounce
+        - erro
+        - suprimido
+        - bloqueado_modo_teste
+        - bloqueado_desengajado
+        - bloqueado_validacao_email
     RecipientStatusSummary:
       type: object
       properties:
@@ -3079,7 +3094,7 @@ components:
         id: { type: string, format: uuid }
         email: { type: string }
         nome: { type: ["string", "null"] }
-        status: { type: string }
+        status: { $ref: "#/components/schemas/CampaignRecipientStatus" }
         excluido_em: { type: string, format: date-time }
         exclusao_motivo: { type: string }
         excluido_por_nome: { type: ["string", "null"] }

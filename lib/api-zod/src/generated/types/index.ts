@@ -37,6 +37,7 @@ export * from './campaignListItem';
 export * from './campaignListItemStatus';
 export * from './campaignMotivoParadaEnvio';
 export * from './campaignRecipientsCleared';
+export * from './campaignRecipientStatus';
 export * from './campaignRecipientSummary';
 export * from './campaignRecipientSummaryDataReferenciaTipo';
 export * from './campaignReputationEvaluation';

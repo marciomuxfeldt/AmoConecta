@@ -2874,7 +2874,7 @@ export const GetCampaignExclusionsResponse = zod.object({
   "id": zod.string().uuid(),
   "email": zod.string(),
   "nome": zod.string().nullable(),
-  "status": zod.string(),
+  "status": zod.enum(['pendente', 'processando', 'enviado', 'entregue', 'aberto', 'clicado', 'bounce', 'erro', 'suprimido', 'bloqueado_modo_teste', 'bloqueado_desengajado', 'bloqueado_validacao_email']),
   "excluido_em": zod.coerce.date(),
   "exclusao_motivo": zod.string(),
   "excluido_por_nome": zod.string().nullable(),

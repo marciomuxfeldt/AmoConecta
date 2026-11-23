@@ -229,6 +229,24 @@ export interface CampaignListItem {
   criado_por_email: string | null;
 }
 
+export type CampaignRecipientStatus = typeof CampaignRecipientStatus[keyof typeof CampaignRecipientStatus];
+
+
+export const CampaignRecipientStatus = {
+  pendente: 'pendente',
+  processando: 'processando',
+  enviado: 'enviado',
+  entregue: 'entregue',
+  aberto: 'aberto',
+  clicado: 'clicado',
+  bounce: 'bounce',
+  erro: 'erro',
+  suprimido: 'suprimido',
+  bloqueado_modo_teste: 'bloqueado_modo_teste',
+  bloqueado_desengajado: 'bloqueado_desengajado',
+  bloqueado_validacao_email: 'bloqueado_validacao_email',
+} as const;
+
 export interface RecipientStatusSummary {
   /** @minimum 0 */
   pendente: number;
@@ -1063,7 +1081,7 @@ export interface CampaignExcludedRecipient {
   email: string;
   /** @nullable */
   nome: string | null;
-  status: string;
+  status: CampaignRecipientStatus;
   excluido_em: string;
   exclusao_motivo: string;
   /** @nullable */

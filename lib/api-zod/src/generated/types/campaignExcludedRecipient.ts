@@ -5,13 +5,14 @@
  * API do AmoConecta
  * OpenAPI spec version: 0.1.0
  */
+import type { CampaignRecipientStatus } from './campaignRecipientStatus';
 
 export interface CampaignExcludedRecipient {
   id: string;
   email: string;
   /** @nullable */
   nome: string | null;
-  status: string;
+  status: CampaignRecipientStatus;
   excluido_em: Date;
   exclusao_motivo: string;
   /** @nullable */
