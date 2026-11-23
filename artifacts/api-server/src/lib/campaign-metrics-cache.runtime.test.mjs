@@ -129,6 +129,16 @@ test("skips the cache step when the one-minute worker cycle lacks headroom", asy
   assert.equal(calls.upserts.length, 0);
 });
 
+test("reserves five seconds before the one-minute worker cycle boundary", async () => {
+  const { client, calls } = createClient();
+  const result = await refreshCampaignMetricsCache(Date.now() - 25_000, client);
+
+  assert.deepEqual(result, { status: "skipped", reason: "cycle_budget" });
+  assert.equal(calls.reads.length, 0);
+  assert.equal(calls.rpc.length, 0);
+  assert.equal(calls.upserts.length, 0);
+});
+
 test("skips calculation while both cache groups are inside the three-minute interval", async () => {
   const calculadoEm = new Date().toISOString();
   const { client, calls } = createClient({
