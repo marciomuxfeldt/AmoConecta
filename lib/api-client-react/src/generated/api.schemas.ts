@@ -65,14 +65,24 @@ export interface EngagementReputationMetric {
  * Approximation based on campaign recipients recorded locally, not the account-level SES reputation calculation.
  */
 export interface EngagementReputation {
-  periodo_inicio: string;
-  periodo_fim: string;
-  /** @minimum 0 */
-  total_enviado: number;
-  /** @minimum 0 */
-  total_entregue: number;
-  bounce: EngagementReputationMetric;
-  reclamacao: EngagementReputationMetric;
+  /** @nullable */
+  calculado_em: string | null;
+  /** @nullable */
+  periodo_inicio: string | null;
+  /** @nullable */
+  periodo_fim: string | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  total_enviado: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  total_entregue: number | null;
+  bounce: EngagementReputationMetric | null;
+  reclamacao: EngagementReputationMetric | null;
 }
 
 export type BiExportFilter = typeof BiExportFilter[keyof typeof BiExportFilter];
@@ -194,12 +204,21 @@ export interface CampaignListItem {
   id: string;
   nome: string;
   status: CampaignListItemStatus;
-  enviados: number;
-  entregues: number;
-  abertos: number;
-  clicados: number;
-  /** @minimum 0 */
-  destinatarios_total: number;
+  /** @nullable */
+  enviados: number | null;
+  /** @nullable */
+  entregues: number | null;
+  /** @nullable */
+  abertos: number | null;
+  /** @nullable */
+  clicados: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  destinatarios_total: number | null;
+  /** @nullable */
+  metricas_calculadas_em: string | null;
   /** @nullable */
   agendada_para: string | null;
   criado_em: string;
@@ -336,11 +355,15 @@ export interface CampaignRecipientSummary {
      */
   receberao_de_fato: number;
   status: RecipientStatusSummary;
-  reputacao: RecipientReputationSummary;
+  reputacao: RecipientReputationSummary | null;
   reputacao_avaliacao: CampaignReputationEvaluation;
-  metricas_email: CampaignEmailMetrics;
+  metricas_email: CampaignEmailMetrics | null;
+  /** @nullable */
+  metricas_email_calculado_em: string | null;
   status_lembrete: RecipientStatusSummary;
-  metricas_email_lembrete: CampaignEmailMetrics;
+  metricas_email_lembrete: CampaignEmailMetrics | null;
+  /** @nullable */
+  metricas_email_lembrete_calculado_em: string | null;
   /** @nullable */
   data_referencia_tipo: CampaignRecipientSummaryDataReferenciaTipo;
   /** Rótulo para a data de referência desta lista, sem assumir que seja uma compra. */

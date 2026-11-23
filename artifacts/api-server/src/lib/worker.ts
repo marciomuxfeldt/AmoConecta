@@ -19,6 +19,7 @@ import {
 } from "./resend-sender";
 import { processBiExportJobs } from "./worker-export";
 import { processCampaignEmailValidationJobs } from "./email-validation-worker";
+import { refreshCampaignMetricsCache } from "./campaign-metrics-cache";
 import {
   configuredSenderEmail,
   configuredReplyToEmail,
@@ -895,6 +896,7 @@ export async function processDueCampaigns(): Promise<number> {
     return 0;
   }
 
+  const cycleStartedAt = Date.now();
   try {
     await processPendingEmailEvents();
     await refreshChronicDisengagementIfDue();
@@ -930,6 +932,20 @@ export async function processDueCampaigns(): Promise<number> {
     }
     // Complete scheduled sends and reminders before using the cycle for validation.
     await processCampaignEmailValidationJobs();
+    try {
+      const refreshResult = await refreshCampaignMetricsCache(cycleStartedAt);
+      if (refreshResult.status === "skipped") {
+        logger.info(
+          { reason: refreshResult.reason },
+          "AmoConecta campaign metrics cache refresh skipped",
+        );
+      }
+    } catch (error) {
+      logger.warn(
+        { technicalError: getTechnicalError(error) },
+        "AmoConecta campaign metrics cache refresh failed",
+      );
+    }
     return processed;
   } finally {
     try {

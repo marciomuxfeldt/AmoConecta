@@ -129,41 +129,42 @@ export const getEngagementReputationResponseTotalEnviadoMin = 0;
 
 export const getEngagementReputationResponseTotalEntregueMin = 0;
 
-export const getEngagementReputationResponseBounceQuantidadeMin = 0;
+export const getEngagementReputationResponseBounceOneQuantidadeMin = 0;
 
-export const getEngagementReputationResponseBouncePercentualMin = 0;
+export const getEngagementReputationResponseBounceOnePercentualMin = 0;
 
-export const getEngagementReputationResponseBounceLimiteRevisaoPercentualMin = 0;
+export const getEngagementReputationResponseBounceOneLimiteRevisaoPercentualMin = 0;
 
-export const getEngagementReputationResponseBounceLimitePausaPercentualMin = 0;
+export const getEngagementReputationResponseBounceOneLimitePausaPercentualMin = 0;
 
-export const getEngagementReputationResponseReclamacaoQuantidadeMin = 0;
+export const getEngagementReputationResponseReclamacaoOneQuantidadeMin = 0;
 
-export const getEngagementReputationResponseReclamacaoPercentualMin = 0;
+export const getEngagementReputationResponseReclamacaoOnePercentualMin = 0;
 
-export const getEngagementReputationResponseReclamacaoLimiteRevisaoPercentualMin = 0;
+export const getEngagementReputationResponseReclamacaoOneLimiteRevisaoPercentualMin = 0;
 
-export const getEngagementReputationResponseReclamacaoLimitePausaPercentualMin = 0;
+export const getEngagementReputationResponseReclamacaoOneLimitePausaPercentualMin = 0;
 
 
 
 export const GetEngagementReputationResponse = zod.object({
-  "periodo_inicio": zod.coerce.date(),
-  "periodo_fim": zod.coerce.date(),
-  "total_enviado": zod.number().int().min(getEngagementReputationResponseTotalEnviadoMin),
-  "total_entregue": zod.number().int().min(getEngagementReputationResponseTotalEntregueMin),
-  "bounce": zod.object({
-  "quantidade": zod.number().int().min(getEngagementReputationResponseBounceQuantidadeMin),
-  "percentual": zod.number().min(getEngagementReputationResponseBouncePercentualMin),
-  "limite_revisao_percentual": zod.number().min(getEngagementReputationResponseBounceLimiteRevisaoPercentualMin),
-  "limite_pausa_percentual": zod.number().min(getEngagementReputationResponseBounceLimitePausaPercentualMin)
-}),
-  "reclamacao": zod.object({
-  "quantidade": zod.number().int().min(getEngagementReputationResponseReclamacaoQuantidadeMin),
-  "percentual": zod.number().min(getEngagementReputationResponseReclamacaoPercentualMin),
-  "limite_revisao_percentual": zod.number().min(getEngagementReputationResponseReclamacaoLimiteRevisaoPercentualMin),
-  "limite_pausa_percentual": zod.number().min(getEngagementReputationResponseReclamacaoLimitePausaPercentualMin)
-})
+  "calculado_em": zod.coerce.date().nullable(),
+  "periodo_inicio": zod.coerce.date().nullable(),
+  "periodo_fim": zod.coerce.date().nullable(),
+  "total_enviado": zod.number().int().min(getEngagementReputationResponseTotalEnviadoMin).nullable(),
+  "total_entregue": zod.number().int().min(getEngagementReputationResponseTotalEntregueMin).nullable(),
+  "bounce": zod.union([zod.object({
+  "quantidade": zod.number().int().min(getEngagementReputationResponseBounceOneQuantidadeMin),
+  "percentual": zod.number().min(getEngagementReputationResponseBounceOnePercentualMin),
+  "limite_revisao_percentual": zod.number().min(getEngagementReputationResponseBounceOneLimiteRevisaoPercentualMin),
+  "limite_pausa_percentual": zod.number().min(getEngagementReputationResponseBounceOneLimitePausaPercentualMin)
+}),zod.null()]),
+  "reclamacao": zod.union([zod.object({
+  "quantidade": zod.number().int().min(getEngagementReputationResponseReclamacaoOneQuantidadeMin),
+  "percentual": zod.number().min(getEngagementReputationResponseReclamacaoOnePercentualMin),
+  "limite_revisao_percentual": zod.number().min(getEngagementReputationResponseReclamacaoOneLimiteRevisaoPercentualMin),
+  "limite_pausa_percentual": zod.number().min(getEngagementReputationResponseReclamacaoOneLimitePausaPercentualMin)
+}),zod.null()])
 }).describe('Approximation based on campaign recipients recorded locally, not the account-level SES reputation calculation.')
 
 
@@ -469,11 +470,12 @@ export const ListCampaignsResponseItem = zod.object({
   "id": zod.string().uuid(),
   "nome": zod.string(),
   "status": zod.enum(['rascunho', 'agendada', 'enviando', 'pausada', 'concluida']),
-  "enviados": zod.number().int(),
-  "entregues": zod.number().int(),
-  "abertos": zod.number().int(),
-  "clicados": zod.number().int(),
-  "destinatarios_total": zod.number().int().min(listCampaignsResponseDestinatariosTotalMin),
+  "enviados": zod.number().int().nullable(),
+  "entregues": zod.number().int().nullable(),
+  "abertos": zod.number().int().nullable(),
+  "clicados": zod.number().int().nullable(),
+  "destinatarios_total": zod.number().int().min(listCampaignsResponseDestinatariosTotalMin).nullable(),
+  "metricas_calculadas_em": zod.coerce.date().nullable(),
   "agendada_para": zod.coerce.date().nullable(),
   "criado_em": zod.coerce.date(),
   "criado_por_nome": zod.string().nullable(),
@@ -1780,21 +1782,21 @@ export const getCampaignRecipientSummaryResponseStatusSuprimidoMin = 0;
 
 export const getCampaignRecipientSummaryResponseStatusErroMin = 0;
 
-export const getCampaignRecipientSummaryResponseReputacaoTotalEnviadoMin = 0;
+export const getCampaignRecipientSummaryResponseReputacaoOneTotalEnviadoMin = 0;
 
-export const getCampaignRecipientSummaryResponseReputacaoTotalEntregueMin = 0;
+export const getCampaignRecipientSummaryResponseReputacaoOneTotalEntregueMin = 0;
 
-export const getCampaignRecipientSummaryResponseReputacaoBounceQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseReputacaoOneBounceQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseReputacaoBouncePercentualMin = 0;
+export const getCampaignRecipientSummaryResponseReputacaoOneBouncePercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseReputacaoBounceLimitePercentualMin = 0;
+export const getCampaignRecipientSummaryResponseReputacaoOneBounceLimitePercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseReputacaoReclamacaoQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseReputacaoOneReclamacaoQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseReputacaoReclamacaoPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseReputacaoOneReclamacaoPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseReputacaoReclamacaoLimitePercentualMin = 0;
+export const getCampaignRecipientSummaryResponseReputacaoOneReclamacaoLimitePercentualMin = 0;
 
 export const getCampaignRecipientSummaryResponseReputacaoAvaliacaoTotalEnviadoMin = 0;
 
@@ -1812,45 +1814,45 @@ export const getCampaignRecipientSummaryResponseReputacaoAvaliacaoReclamacaoPerc
 
 export const getCampaignRecipientSummaryResponseReputacaoAvaliacaoReclamacaoLimitePercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailEnviadosQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneEnviadosQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailEnviadosPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneEnviadosPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailEntreguesQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneEntreguesQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailEntreguesPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneEntreguesPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailAberturasQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneAberturasQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailAberturasPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneAberturasPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailCliquesQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneCliquesQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailCliquesPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneCliquesPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailBouncesQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneBouncesQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailBouncesPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneBouncesPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailBouncesPermanentesQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneBouncesPermanentesQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailBouncesPermanentesPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneBouncesPermanentesPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailBouncesTemporariosQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneBouncesTemporariosQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailBouncesTemporariosPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneBouncesTemporariosPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailBouncesIndeterminadosQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneBouncesIndeterminadosQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailBouncesIndeterminadosPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneBouncesIndeterminadosPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailReclamacoesQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneReclamacoesQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailReclamacoesPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneReclamacoesPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailDescadastrosQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneDescadastrosQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailDescadastrosPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailOneDescadastrosPercentualMin = 0;
 
 export const getCampaignRecipientSummaryResponseStatusLembretePendenteMin = 0;
 
@@ -1866,45 +1868,45 @@ export const getCampaignRecipientSummaryResponseStatusLembreteSuprimidoMin = 0;
 
 export const getCampaignRecipientSummaryResponseStatusLembreteErroMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteEnviadosQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneEnviadosQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteEnviadosPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneEnviadosPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteEntreguesQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneEntreguesQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteEntreguesPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneEntreguesPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteAberturasQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneAberturasQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteAberturasPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneAberturasPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteCliquesQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneCliquesQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteCliquesPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneCliquesPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesPermanentesQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesPermanentesQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesPermanentesPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesPermanentesPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesTemporariosQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesTemporariosQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesTemporariosPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesTemporariosPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesIndeterminadosQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesIndeterminadosQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesIndeterminadosPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesIndeterminadosPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteReclamacoesQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneReclamacoesQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteReclamacoesPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneReclamacoesPercentualMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteDescadastrosQuantidadeMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneDescadastrosQuantidadeMin = 0;
 
-export const getCampaignRecipientSummaryResponseMetricasEmailLembreteDescadastrosPercentualMin = 0;
+export const getCampaignRecipientSummaryResponseMetricasEmailLembreteOneDescadastrosPercentualMin = 0;
 
 export const getCampaignRecipientSummaryResponseDesengajadosTotalMin = 0;
 
@@ -1934,20 +1936,20 @@ export const GetCampaignRecipientSummaryResponse = zod.object({
   "suprimido": zod.number().int().min(getCampaignRecipientSummaryResponseStatusSuprimidoMin),
   "erro": zod.number().int().min(getCampaignRecipientSummaryResponseStatusErroMin)
 }),
-  "reputacao": zod.object({
-  "total_enviado": zod.number().int().min(getCampaignRecipientSummaryResponseReputacaoTotalEnviadoMin),
-  "total_entregue": zod.number().int().min(getCampaignRecipientSummaryResponseReputacaoTotalEntregueMin),
+  "reputacao": zod.union([zod.object({
+  "total_enviado": zod.number().int().min(getCampaignRecipientSummaryResponseReputacaoOneTotalEnviadoMin),
+  "total_entregue": zod.number().int().min(getCampaignRecipientSummaryResponseReputacaoOneTotalEntregueMin),
   "bounce": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseReputacaoBounceQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseReputacaoBouncePercentualMin).describe('Percentual da quantidade sobre a base específica da métrica, de 0 a 100.'),
-  "limite_percentual": zod.number().min(getCampaignRecipientSummaryResponseReputacaoBounceLimitePercentualMin)
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseReputacaoOneBounceQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseReputacaoOneBouncePercentualMin).describe('Percentual da quantidade sobre a base específica da métrica, de 0 a 100.'),
+  "limite_percentual": zod.number().min(getCampaignRecipientSummaryResponseReputacaoOneBounceLimitePercentualMin)
 }),
   "reclamacao": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseReputacaoReclamacaoQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseReputacaoReclamacaoPercentualMin).describe('Percentual da quantidade sobre a base específica da métrica, de 0 a 100.'),
-  "limite_percentual": zod.number().min(getCampaignRecipientSummaryResponseReputacaoReclamacaoLimitePercentualMin)
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseReputacaoOneReclamacaoQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseReputacaoOneReclamacaoPercentualMin).describe('Percentual da quantidade sobre a base específica da métrica, de 0 a 100.'),
+  "limite_percentual": zod.number().min(getCampaignRecipientSummaryResponseReputacaoOneReclamacaoLimitePercentualMin)
 })
-}),
+}),zod.null()]),
   "reputacao_avaliacao": zod.object({
   "periodo_inicio": zod.coerce.date().nullable().describe('Marco da última retomada; null quando ainda não houve retomada.'),
   "total_enviado": zod.number().int().min(getCampaignRecipientSummaryResponseReputacaoAvaliacaoTotalEnviadoMin),
@@ -1964,48 +1966,49 @@ export const GetCampaignRecipientSummaryResponse = zod.object({
 }),
   "aviso_ativo": zod.boolean()
 }),
-  "metricas_email": zod.object({
+  "metricas_email": zod.union([zod.object({
   "enviados": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailEnviadosQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailEnviadosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailOneEnviadosQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailOneEnviadosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "entregues": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailEntreguesQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailEntreguesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailOneEntreguesQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailOneEntreguesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "aberturas": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailAberturasQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailAberturasPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailOneAberturasQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailOneAberturasPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "cliques": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailCliquesQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailCliquesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailOneCliquesQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailOneCliquesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "bounces": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailBouncesQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailBouncesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailOneBouncesQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailOneBouncesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "bounces_permanentes": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailBouncesPermanentesQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailBouncesPermanentesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailOneBouncesPermanentesQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailOneBouncesPermanentesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "bounces_temporarios": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailBouncesTemporariosQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailBouncesTemporariosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailOneBouncesTemporariosQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailOneBouncesTemporariosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "bounces_indeterminados": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailBouncesIndeterminadosQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailBouncesIndeterminadosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailOneBouncesIndeterminadosQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailOneBouncesIndeterminadosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "reclamacoes": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailReclamacoesQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailReclamacoesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailOneReclamacoesQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailOneReclamacoesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "descadastros": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailDescadastrosQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailDescadastrosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailOneDescadastrosQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailOneDescadastrosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 })
-}),
+}),zod.null()]),
+  "metricas_email_calculado_em": zod.coerce.date().nullable(),
   "status_lembrete": zod.object({
   "pendente": zod.number().int().min(getCampaignRecipientSummaryResponseStatusLembretePendenteMin),
   "enviado": zod.number().int().min(getCampaignRecipientSummaryResponseStatusLembreteEnviadoMin),
@@ -2015,48 +2018,49 @@ export const GetCampaignRecipientSummaryResponse = zod.object({
   "suprimido": zod.number().int().min(getCampaignRecipientSummaryResponseStatusLembreteSuprimidoMin),
   "erro": zod.number().int().min(getCampaignRecipientSummaryResponseStatusLembreteErroMin)
 }),
-  "metricas_email_lembrete": zod.object({
+  "metricas_email_lembrete": zod.union([zod.object({
   "enviados": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteEnviadosQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteEnviadosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneEnviadosQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneEnviadosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "entregues": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteEntreguesQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteEntreguesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneEntreguesQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneEntreguesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "aberturas": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteAberturasQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteAberturasPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneAberturasQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneAberturasPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "cliques": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteCliquesQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteCliquesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneCliquesQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneCliquesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "bounces": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "bounces_permanentes": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesPermanentesQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesPermanentesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesPermanentesQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesPermanentesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "bounces_temporarios": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesTemporariosQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesTemporariosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesTemporariosQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesTemporariosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "bounces_indeterminados": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesIndeterminadosQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteBouncesIndeterminadosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesIndeterminadosQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneBouncesIndeterminadosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "reclamacoes": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteReclamacoesQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteReclamacoesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneReclamacoesQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneReclamacoesPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 }),
   "descadastros": zod.object({
-  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteDescadastrosQuantidadeMin),
-  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteDescadastrosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
+  "quantidade": zod.number().int().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneDescadastrosQuantidadeMin),
+  "percentual": zod.number().min(getCampaignRecipientSummaryResponseMetricasEmailLembreteOneDescadastrosPercentualMin).describe('Percentual sobre a base de referência da métrica, de 0 a 100.')
 })
-}),
+}),zod.null()]),
+  "metricas_email_lembrete_calculado_em": zod.coerce.date().nullable(),
   "data_referencia_tipo": zod.union([zod.literal('compra'),zod.literal('acesso'),zod.literal('criacao_conta'),zod.literal('outro'),zod.literal(null)]).nullable(),
   "data_referencia_rotulo": zod.string().describe('Rótulo para a data de referência desta lista, sem assumir que seja uma compra.'),
   "desengajados_total": zod.number().int().min(getCampaignRecipientSummaryResponseDesengajadosTotalMin),

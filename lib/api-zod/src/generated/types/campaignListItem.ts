@@ -11,12 +11,21 @@ export interface CampaignListItem {
   id: string;
   nome: string;
   status: CampaignListItemStatus;
-  enviados: number;
-  entregues: number;
-  abertos: number;
-  clicados: number;
-  /** @minimum 0 */
-  destinatarios_total: number;
+  /** @nullable */
+  enviados: number | null;
+  /** @nullable */
+  entregues: number | null;
+  /** @nullable */
+  abertos: number | null;
+  /** @nullable */
+  clicados: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  destinatarios_total: number | null;
+  /** @nullable */
+  metricas_calculadas_em: Date | null;
   /** @nullable */
   agendada_para: Date | null;
   criado_em: Date;

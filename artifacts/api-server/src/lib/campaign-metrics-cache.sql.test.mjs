@@ -4,11 +4,10 @@ import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
 const db = new PGlite();
-const migrationPath = new URL(
-  "../../../../supabase/migrations/202611220028_campaign_metrics_scale.sql",
-  import.meta.url,
+const migration = await readFile(
+  new URL("../../../../supabase/migrations/202611220028_campaign_metrics_scale.sql", import.meta.url),
+  "utf8",
 );
-const migration = await readFile(migrationPath, "utf8");
 const normalizeMigration = await readFile(
   new URL("../../../../supabase/migrations/202610050020_email_validation.sql", import.meta.url),
   "utf8",
@@ -27,7 +26,7 @@ const campaignB = "00000000-0000-0000-0000-000000000102";
 const recipientA = "00000000-0000-0000-0000-000000000201";
 const recipientB = "00000000-0000-0000-0000-000000000202";
 const oldRecipient = "00000000-0000-0000-0000-000000000203";
-let verificationRows;
+let verification;
 
 before(async () => {
   await db.exec(`
@@ -70,35 +69,8 @@ before(async () => {
     "COMMENT ON FUNCTION public.normalize_email",
     normalizeStart,
   );
-  const triggerStart = normalizeMigration.indexOf(
-    "CREATE OR REPLACE FUNCTION public.normalize_email_before_write()",
-  );
-  const triggerEnd = normalizeMigration.indexOf(
-    "CREATE TABLE IF NOT EXISTS public.verificacao_email",
-    triggerStart,
-  );
   assert.ok(normalizeStart >= 0 && normalizeEnd > normalizeStart);
-  assert.ok(triggerStart >= 0 && triggerEnd > triggerStart);
   await db.exec(normalizeMigration.slice(normalizeStart, normalizeEnd));
-  // Add the recipient constraint only after the canonical normalizer exists.
-  await db.exec(`
-    ALTER TABLE destinatario ADD CONSTRAINT destinatario_email_normalizado_check
-      CHECK (
-        email = public.normalize_email(email)
-        AND email !~ '[[:space:]]'
-      ) NOT VALID;
-    ALTER TABLE destinatario VALIDATE CONSTRAINT destinatario_email_normalizado_check;
-  `);
-  await db.exec(normalizeMigration.slice(triggerStart, triggerEnd));
-  await db.exec(`
-    CREATE TRIGGER evento_email_normalize_email
-      BEFORE INSERT OR UPDATE OF email ON evento_email
-      FOR EACH ROW EXECUTE FUNCTION public.normalize_email_before_write();
-    CREATE INDEX evento_email_resend_email_id_idx
-      ON evento_email(resend_email_id);
-    CREATE INDEX evento_email_destinatario_tipo_idx
-      ON evento_email(destinatario_id,tipo);
-  `);
 
   await db.exec(reputationMigration);
   const rollupStart = rollupMigration.indexOf(
@@ -112,7 +84,6 @@ before(async () => {
   await db.exec(rollupMigration.slice(rollupStart, rollupEnd));
 
   await db.exec(`
-    ALTER TABLE destinatario VALIDATE CONSTRAINT destinatario_email_normalizado_check;
     INSERT INTO campanha(id) VALUES ('${campaignA}'),('${campaignB}');
     INSERT INTO destinatario(
       id,campanha_id,email,status,is_lembrete,enviado_em,entregue_em,resend_email_id
@@ -134,59 +105,109 @@ before(async () => {
   `);
 
   const results = await db.exec(migration);
-  verificationRows = results
-    .filter((result) => result.fields.some((field) => field.name === "secao"))
-    .at(-1).rows;
+  verification = results
+    .filter((result) =>
+      result.fields.some((field) => field.name === "campaign_cache_rows"),
+    )
+    .at(-1)?.rows?.[0];
 });
 
 after(() => db.close());
 
-test("rollup output stays equal for both message types and every campaign", () => {
-  const comparisons = verificationRows.filter(
-    (row) => row.secao === "comparacao" && row.funcao == null,
-  );
-  assert.equal(comparisons.length, 4);
-  assert.ok(comparisons.every((row) => row.iguais === true));
-});
+test("migration seeds one cache row per campaign and send type", async () => {
+  assert.ok(verification);
+  assert.equal(Number(verification.campaign_cache_rows), 4);
+  assert.equal(Number(verification.expected_campaign_rows), 4);
+  assert.equal(Number(verification.reputation_cache_rows), 1);
+  assert.equal(Number(verification.campaign_value_mismatches), 0);
+  assert.equal(Number(verification.reputation_value_mismatches), 0);
 
-test("the account reputation JSON remains exactly equal", () => {
-  const comparison = verificationRows.find(
-    (row) =>
-      row.secao === "comparacao" &&
-      row.funcao === "account_campaign_reputation_counts_14d",
-  );
-  assert.ok(comparison);
-  assert.equal(comparison.iguais, true);
-  assert.deepEqual(comparison.nova, comparison.anterior);
-});
-
-test("both performance measurements are returned with the requested thresholds", () => {
-  const timings = verificationRows.filter((row) => row.secao === "medicao");
+  const { rows } = await db.query(`
+    SELECT campanha_id,is_lembrete,calculado_em
+    FROM public.campaign_email_rollup_cache
+    ORDER BY campanha_id,is_lembrete
+  `);
   assert.deepEqual(
-    timings.map((row) => [row.funcao, row.limite_ms]).sort(),
+    rows.map((row) => [row.campanha_id, row.is_lembrete]),
     [
-      ["account_campaign_reputation_counts_14d", 500],
-      ["campaign_email_rollups", 1500],
-    ].sort(),
+      [campaignA, false],
+      [campaignA, true],
+      [campaignB, false],
+      [campaignB, true],
+    ],
   );
-  for (const row of timings) {
-    assert.ok(Number(row.duracao_ms) >= 0);
-    assert.equal(row.aprovado, Number(row.duracao_ms) < row.limite_ms);
+  assert.ok(rows.every((row) => row.calculado_em != null));
+  assert.equal(new Set(rows.map((row) => String(row.calculado_em))).size, 1);
+});
+
+test("cached rollup columns match each live function result, including empty campaigns", async () => {
+  const { rows: cachedRows } = await db.query(`
+    SELECT *
+    FROM public.campaign_email_rollup_cache
+    ORDER BY campanha_id,is_lembrete
+  `);
+  const metricColumns = [
+    "destinatarios",
+    "enviados",
+    "entregues",
+    "aberturas",
+    "cliques",
+    "bounces",
+    "bouncesPermanentes",
+    "bouncesTemporarios",
+    "bouncesIndeterminados",
+    "reclamacoes",
+    "descadastros",
+  ];
+
+  for (const cached of cachedRows) {
+    const { rows: liveRows } = await db.query(
+      "SELECT * FROM public.campaign_email_rollups(ARRAY[$1::uuid],$2)",
+      [cached.campanha_id, cached.is_lembrete],
+    );
+    const live = liveRows[0] ?? {};
+    for (const column of metricColumns) {
+      assert.equal(
+        Number(cached[column]),
+        Number(live[column] ?? 0),
+        `${cached.campanha_id} reminder=${cached.is_lembrete} ${column}`,
+      );
+    }
   }
 });
 
-test("migration refuses data that violates the stored normalized-email invariant", async () => {
-  await db.exec(`
-    ALTER TABLE evento_email DISABLE TRIGGER evento_email_normalize_email;
-    UPDATE evento_email SET email=' A@EXAMPLE.TEST ' WHERE id=(
-      SELECT id FROM evento_email WHERE destinatario_id='${recipientA}' LIMIT 1
-    );
-    ALTER TABLE evento_email ENABLE TRIGGER evento_email_normalize_email;
-  `);
-
-  await assert.rejects(
-    db.exec(migration),
-    /Migração interrompida: e-mails divergentes/u,
+test("migration reports calculation duration without a performance threshold", () => {
+  assert.ok(verification);
+  for (const column of [
+    "rollup_principal_ms",
+    "rollup_lembrete_ms",
+    "reputation_ms",
+    "total_calculation_ms",
+  ]) {
+    assert.ok(Number.isFinite(Number(verification[column])), column);
+    assert.ok(Number(verification[column]) >= 0, column);
+  }
+  assert.equal(
+    Number(verification.total_calculation_ms),
+    Number(verification.rollup_principal_ms) +
+      Number(verification.rollup_lembrete_ms) +
+      Number(verification.reputation_ms),
   );
-  await db.exec("ROLLBACK");
+});
+
+test("cache tables are private to the worker service role", async () => {
+  for (const table of [
+    "campaign_email_rollup_cache",
+    "account_campaign_reputation_cache",
+  ]) {
+    const { rows } = await db.query(`
+      SELECT
+        has_table_privilege('anon', 'public.${table}', 'SELECT') AS anon_select,
+        has_table_privilege('authenticated', 'public.${table}', 'SELECT') AS authenticated_select,
+        has_table_privilege('service_role', 'public.${table}', 'SELECT') AS service_select
+    `);
+    assert.equal(rows[0].anon_select, false);
+    assert.equal(rows[0].authenticated_select, false);
+    assert.equal(rows[0].service_select, true);
+  }
 });

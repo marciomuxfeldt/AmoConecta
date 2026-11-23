@@ -51,7 +51,7 @@ import {
   noEligibleRecipientsScheduleMessage,
 } from "../lib/campaign-schedule-policy";
 import { recipientDeliveryProjection } from "../lib/recipient-delivery-projection";
-import { emptyEmailRollup, loadCampaignReadRollups, loadCampaignReadProjection, loadCampaignReadCounts } from "../lib/campaign-read-metrics";
+import { loadCampaignReadRollups, loadCampaignReadProjection, loadCampaignReadCounts } from "../lib/campaign-read-metrics";
 import { referenceDateLabel } from "../lib/reference-date-label";
 import {
   CAMPAIGN_SEND_TIME_ZONE,
@@ -400,14 +400,14 @@ async function recipientSummary(
     loadCampaignReadRollups([campaignId], true),
     countChronicDisengagedContacts(),
   ]);
-  const email = emailRollups.get(campaignId) ?? emptyEmailRollup();
-  const reminderEmail = reminderRollups.get(campaignId) ?? emptyEmailRollup();
-  const totalSent = email.enviados;
-  const totalDelivered = email.entregues;
+  const email = emailRollups.get(campaignId);
+  const reminderEmail = reminderRollups.get(campaignId);
+  const totalSent = email?.enviados ?? 0;
+  const totalDelivered = email?.entregues ?? 0;
   const bounceRate =
-    totalSent > 0 ? (email.bouncesPermanentes / totalSent) * 100 : 0;
+    totalSent > 0 ? ((email?.bouncesPermanentes ?? 0) / totalSent) * 100 : 0;
   const complaintRate =
-    totalDelivered > 0 ? (email.reclamacoes / totalDelivered) * 100 : 0;
+    totalDelivered > 0 ? ((email?.reclamacoes ?? 0) / totalDelivered) * 100 : 0;
   const evaluationCounts = await loadReputationCounts(
     supabaseAdminClient(),
     campaignId,
@@ -447,13 +447,14 @@ async function recipientSummary(
       suprimido: reminderStatusCounts[5],
       erro: reminderStatusCounts[6],
     },
-    metricas_email_lembrete: {
-      ...buildCampaignEmailMetrics(reminderEmail),
-    },
+    metricas_email_lembrete: reminderEmail
+      ? buildCampaignEmailMetrics(reminderEmail)
+      : null,
+    metricas_email_lembrete_calculado_em: reminderEmail?.calculado_em ?? null,
     desengajados_total: disengagedCount,
     desengajados_na_lista: deliveryProjection.desengajados_na_lista,
     bloqueados_desengajados: deliveryProjection.bloqueados_desengajados,
-    reputacao: {
+    reputacao: email ? {
       total_enviado: totalSent,
       total_entregue: totalDelivered,
       bounce: {
@@ -466,7 +467,7 @@ async function recipientSummary(
         percentual: complaintRate,
         limite_percentual: CAMPAIGN_REPUTATION_THRESHOLDS.warning.complaint * 100,
       },
-    },
+    } : null,
     reputacao_avaliacao: {
       periodo_inicio: resumedAt,
       total_enviado: evaluationCounts.enviados,
@@ -483,9 +484,10 @@ async function recipientSummary(
       },
       aviso_ativo: hasCampaignReputationWarning(evaluationCounts),
     },
-    metricas_email: {
-      ...buildCampaignEmailMetrics(email, deliveryProjection.total_na_lista),
-    },
+    metricas_email: email
+      ? buildCampaignEmailMetrics(email, deliveryProjection.total_na_lista)
+      : null,
+    metricas_email_calculado_em: email?.calculado_em ?? null,
     recencia: RECENCY_BUCKETS.map((faixa, index) => ({
       faixa,
       quantidade: recencyCounts[index],
@@ -570,14 +572,15 @@ router.get("/campaigns", async (req, res) => {
       (campaigns ?? []).map((campaign) => campaign.id),
     );
     const campaignsWithRecipientCounts = (campaigns ?? []).map((campaign) => {
-      const metrics = rollups.get(campaign.id) ?? emptyEmailRollup();
+      const metrics = rollups.get(campaign.id);
       return {
         ...campaign,
-        enviados: metrics.enviados,
-        entregues: metrics.entregues,
-        abertos: metrics.aberturas,
-        clicados: metrics.cliques,
-        destinatarios_total: metrics.destinatarios,
+        enviados: metrics?.enviados ?? null,
+        entregues: metrics?.entregues ?? null,
+        abertos: metrics?.aberturas ?? null,
+        clicados: metrics?.cliques ?? null,
+        destinatarios_total: metrics?.destinatarios ?? null,
+        metricas_calculadas_em: metrics?.calculado_em ?? null,
       };
     });
     res.json(ListCampaignsResponse.parse(campaignsWithRecipientCounts));

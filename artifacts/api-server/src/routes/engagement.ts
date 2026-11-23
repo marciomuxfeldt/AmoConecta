@@ -179,14 +179,31 @@ router.get("/engagement/summary", async (req, res): Promise<void> => {
 router.get("/engagement/reputation", async (req, res): Promise<void> => {
   if (!(await requireSession(req, res))) return;
   try {
-    const { data, error } = await supabaseAdminClient().rpc(
-      "account_campaign_reputation_counts_14d",
-    );
+    const { data, error } = await supabaseAdminClient()
+      .from("account_campaign_reputation_cache")
+      .select("metricas,calculado_em")
+      .eq("id", 1)
+      .maybeSingle();
     if (error) throw error;
-    if (!data || typeof data !== "object") {
-      throw new Error("A RPC de reputação consolidada retornou um resultado inválido.");
+    if (!data) {
+      res.json(
+        GetEngagementReputationResponse.parse({
+          periodo_inicio: null,
+          periodo_fim: null,
+          total_enviado: null,
+          total_entregue: null,
+          bounce: null,
+          reclamacao: null,
+          calculado_em: null,
+        }),
+      );
+      return;
     }
-    const counts = data as Record<string, unknown>;
+    if (!data.metricas || typeof data.metricas !== "object" ||
+      Array.isArray(data.metricas)) {
+      throw new Error("O cache de reputação consolidada contém um resultado inválido.");
+    }
+    const counts = data.metricas as Record<string, unknown>;
     const totalSent = counts.total_enviado;
     const totalDelivered = counts.total_entregue;
     const hardBounces = counts.bounces_permanentes;
@@ -199,7 +216,7 @@ router.get("/engagement/reputation", async (req, res): Promise<void> => {
       typeof hardBounces !== "number" ||
       typeof complaints !== "number"
     ) {
-      throw new Error("A RPC de reputação consolidada retornou campos inválidos.");
+      throw new Error("O cache de reputação consolidada contém campos inválidos.");
     }
 
     res.json(
@@ -221,6 +238,7 @@ router.get("/engagement/reputation", async (req, res): Promise<void> => {
           limite_revisao_percentual: 0.1,
           limite_pausa_percentual: 0.5,
         },
+        calculado_em: data.calculado_em,
       }),
     );
   } catch (error) {

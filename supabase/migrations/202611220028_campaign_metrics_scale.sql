@@ -1,342 +1,273 @@
--- Aplicação manual no Supabase SQL Editor. Não aplicar sem revisar o resultado
--- do bloco de verificação no fim desta migração.
+-- Aplicação manual no Supabase SQL Editor. Não aplicar sem revisar o SELECT
+-- de verificação ao final.
+-- A carga inicial está estimada em aproximadamente 15 segundos; o SELECT final
+-- também informa o tempo real de cada cálculo nesta execução.
 BEGIN;
 
--- Direct email keys are safe only while both write-path invariants hold.
--- Do not add an evento_email constraint: webhook rows must remain storable.
-DO $assert_normalized_emails$
+-- Estas tabelas guardam snapshots; as funções existentes não são alteradas.
+CREATE TABLE IF NOT EXISTS public.campaign_email_rollup_cache (
+  campanha_id uuid NOT NULL REFERENCES public.campanha(id) ON DELETE CASCADE,
+  is_lembrete boolean NOT NULL,
+  destinatarios bigint NOT NULL DEFAULT 0,
+  enviados bigint NOT NULL DEFAULT 0,
+  entregues bigint NOT NULL DEFAULT 0,
+  aberturas bigint NOT NULL DEFAULT 0,
+  cliques bigint NOT NULL DEFAULT 0,
+  bounces bigint NOT NULL DEFAULT 0,
+  "bouncesPermanentes" bigint NOT NULL DEFAULT 0,
+  "bouncesTemporarios" bigint NOT NULL DEFAULT 0,
+  "bouncesIndeterminados" bigint NOT NULL DEFAULT 0,
+  reclamacoes bigint NOT NULL DEFAULT 0,
+  descadastros bigint NOT NULL DEFAULT 0,
+  calculado_em timestamptz NOT NULL,
+  CONSTRAINT campaign_email_rollup_cache_pkey
+    PRIMARY KEY (campanha_id, is_lembrete)
+);
+
+CREATE TABLE IF NOT EXISTS public.account_campaign_reputation_cache (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  metricas jsonb NOT NULL,
+  calculado_em timestamptz NOT NULL
+);
+
+ALTER TABLE public.campaign_email_rollup_cache ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.account_campaign_reputation_cache ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.campaign_email_rollup_cache
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.account_campaign_reputation_cache
+  FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON TABLE public.campaign_email_rollup_cache TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON TABLE public.account_campaign_reputation_cache TO service_role;
+
+COMMENT ON TABLE public.campaign_email_rollup_cache IS
+  'Snapshots de campaign_email_rollups, por campanha e tipo de envio.';
+COMMENT ON TABLE public.account_campaign_reputation_cache IS
+  'Snapshot de account_campaign_reputation_counts_14d.';
+
+CREATE TEMP TABLE campaign_email_rollup_live (
+  campanha_id uuid NOT NULL,
+  is_lembrete boolean NOT NULL,
+  destinatarios bigint NOT NULL,
+  enviados bigint NOT NULL,
+  entregues bigint NOT NULL,
+  aberturas bigint NOT NULL,
+  cliques bigint NOT NULL,
+  bounces bigint NOT NULL,
+  "bouncesPermanentes" bigint NOT NULL,
+  "bouncesTemporarios" bigint NOT NULL,
+  "bouncesIndeterminados" bigint NOT NULL,
+  reclamacoes bigint NOT NULL,
+  descadastros bigint NOT NULL,
+  calculado_em timestamptz NOT NULL,
+  PRIMARY KEY (campanha_id, is_lembrete)
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE account_campaign_reputation_live (
+  id smallint PRIMARY KEY,
+  metricas jsonb NOT NULL,
+  calculado_em timestamptz NOT NULL
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE campaign_metrics_calculation_time (
+  calculo text PRIMARY KEY,
+  duracao_ms bigint NOT NULL
+) ON COMMIT DROP;
+
+DO $seed_campaign_metrics_cache$
 DECLARE
-  v_eventos_divergentes bigint;
-  v_destinatarios_divergentes bigint;
+  v_campaign_ids uuid[];
+  v_started_at timestamptz;
+  v_calculated_at timestamptz;
 BEGIN
-  SELECT count(*) INTO v_eventos_divergentes
-  FROM public.evento_email
-  WHERE email IS DISTINCT FROM public.normalize_email(email);
-
-  SELECT count(*) INTO v_destinatarios_divergentes
-  FROM public.destinatario
-  WHERE email IS DISTINCT FROM public.normalize_email(email);
-
-  RAISE NOTICE
-    'Verificação da normalização: evento_email=%, destinatario=%',
-    v_eventos_divergentes, v_destinatarios_divergentes;
-
-  IF v_eventos_divergentes > 0 OR v_destinatarios_divergentes > 0 THEN
-    RAISE EXCEPTION
-      'Migração interrompida: e-mails divergentes (evento_email=%, destinatario=%)',
-      v_eventos_divergentes, v_destinatarios_divergentes;
-  END IF;
-END;
-$assert_normalized_emails$;
-
--- Freeze the currently installed rollup before replacing it. This is the
--- current SQL implementation, not the older JavaScript screen calculation.
-CREATE OR REPLACE FUNCTION pg_temp.campaign_email_rollups_previous(
-  p_campaign_ids uuid[], p_is_reminder boolean
-) RETURNS TABLE (
-  campanha_id uuid, destinatarios bigint, enviados bigint, entregues bigint,
-  aberturas bigint, cliques bigint, bounces bigint, "bouncesPermanentes" bigint,
-  "bouncesTemporarios" bigint, "bouncesIndeterminados" bigint,
-  reclamacoes bigint, descadastros bigint
-)
-LANGUAGE sql STABLE SET search_path=public AS $$
-  WITH facts AS (
-    SELECT d.campanha_id, public.normalize_email(d.email) AS email, 1 AS recipients,
-      d.enviado_em IS NOT NULL OR d.status IN ('enviado','entregue','aberto','clicado','bounce') AS sent,
-      d.entregue_em IS NOT NULL OR d.status IN ('entregue','aberto','clicado') AS delivered,
-      d.aberto_em IS NOT NULL AS opened, d.clicado_em IS NOT NULL AS clicked,
-      d.status='bounce' AS bounced, 0 AS severity, false AS complained,
-      d.descadastrado_em IS NOT NULL AS unsubscribed
-    FROM public.destinatario d
-    WHERE d.campanha_id=ANY(p_campaign_ids) AND d.is_lembrete=p_is_reminder
-      AND nullif(public.normalize_email(d.email),'') IS NOT NULL
-    UNION ALL
-    SELECT e.campanha_id, public.normalize_email(e.email) AS email, 0,
-      e.tipo='email.sent',
-      e.tipo IN ('email.delivered','email.opened','email.clicked','email.complained'),
-      e.tipo='email.opened', e.tipo='email.clicked', e.tipo='email.bounced',
-      CASE WHEN e.tipo<>'email.bounced' THEN 0
-        WHEN e.bounce_permanente IS TRUE OR lower(btrim(e.bounce_tipo_bruto)) IN ('permanent','hard') THEN 3
-        WHEN lower(btrim(e.bounce_tipo_bruto)) IN ('transient','temporary','soft','delayed') THEN 2
-        ELSE 1 END,
-      e.tipo='email.complained', false
-    FROM public.evento_email e
-    WHERE e.campanha_id=ANY(p_campaign_ids)
-      AND nullif(public.normalize_email(e.email),'') IS NOT NULL
-  ), contacts AS (
-    SELECT f.campanha_id,f.email,sum(recipients) AS recipients,
-      bool_or(sent) AS sent, bool_or(delivered) AS delivered,
-      bool_or(opened) AS opened, bool_or(clicked) AS clicked,
-      bool_or(bounced) AS bounced, max(severity) AS severity,
-      bool_or(complained) AS complained, bool_or(unsubscribed) AS unsubscribed
-    FROM facts f GROUP BY f.campanha_id,f.email
-  )
-  SELECT c.campanha_id,sum(c.recipients)::bigint,
-    count(*) FILTER(WHERE sent),count(*) FILTER(WHERE delivered),
-    count(*) FILTER(WHERE opened),count(*) FILTER(WHERE clicked),
-    count(*) FILTER(WHERE bounced),
-    count(*) FILTER(WHERE bounced AND severity=3),
-    count(*) FILTER(WHERE bounced AND severity=2),
-    count(*) FILTER(WHERE bounced AND severity IN (0,1)),
-    count(*) FILTER(WHERE complained),count(*) FILTER(WHERE unsubscribed)
-  FROM contacts c GROUP BY c.campanha_id;
-$$;
-
--- Freeze the currently installed 14-day reputation calculation for a
--- field-for-field JSON comparison after replacing its correlated EXISTS.
-CREATE OR REPLACE FUNCTION pg_temp.account_campaign_reputation_counts_14d_previous()
-RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
-  WITH bounds AS (
-    SELECT now() - interval '14 days' AS periodo_inicio, now() AS periodo_fim
-  ),
-  cohort AS (
-    SELECT d.id, d.resend_email_id, d.entregue_em
-    FROM public.destinatario d
-    CROSS JOIN bounds b
-    WHERE d.enviado_em >= b.periodo_inicio
-      AND d.enviado_em < b.periodo_fim
-  ),
-  totals AS (
-    SELECT
-      count(*)::integer AS total_enviado,
-      count(*) FILTER (WHERE d.entregue_em IS NOT NULL)::integer AS total_entregue,
-      count(*) FILTER (WHERE EXISTS (
-        SELECT 1
-        FROM public.evento_email e
-        WHERE (e.destinatario_id = d.id OR e.resend_email_id = d.resend_email_id)
-          AND e.tipo = 'email.bounced'
-          AND e.bounce_permanente = true
-      ))::integer AS bounces_permanentes,
-      count(*) FILTER (WHERE EXISTS (
-        SELECT 1
-        FROM public.evento_email e
-        WHERE (e.destinatario_id = d.id OR e.resend_email_id = d.resend_email_id)
-          AND e.tipo = 'email.complained'
-      ))::integer AS reclamacoes
-    FROM cohort d
-  )
-  SELECT jsonb_build_object(
-    'periodo_inicio', b.periodo_inicio,
-    'periodo_fim', b.periodo_fim,
-    'total_enviado', t.total_enviado,
-    'total_entregue', t.total_entregue,
-    'bounces_permanentes', t.bounces_permanentes,
-    'reclamacoes', t.reclamacoes
-  )
-  FROM bounds b CROSS JOIN totals t;
-$$;
-
--- The validated recipient constraint and the event email trigger guarantee
--- the stored keys already equal normalize_email(email); avoid normalizing each
--- row again. Attribution and all metric definitions remain unchanged.
-CREATE OR REPLACE FUNCTION public.campaign_email_rollups(
-  p_campaign_ids uuid[], p_is_reminder boolean DEFAULT false
-) RETURNS TABLE (
-  campanha_id uuid, destinatarios bigint, enviados bigint, entregues bigint,
-  aberturas bigint, cliques bigint, bounces bigint, "bouncesPermanentes" bigint,
-  "bouncesTemporarios" bigint, "bouncesIndeterminados" bigint,
-  reclamacoes bigint, descadastros bigint
-)
-LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public AS $$
-  WITH facts AS (
-    SELECT d.campanha_id, d.email, 1 AS recipients,
-      d.enviado_em IS NOT NULL OR d.status IN ('enviado','entregue','aberto','clicado','bounce') AS sent,
-      d.entregue_em IS NOT NULL OR d.status IN ('entregue','aberto','clicado') AS delivered,
-      d.aberto_em IS NOT NULL AS opened, d.clicado_em IS NOT NULL AS clicked,
-      d.status='bounce' AS bounced, 0 AS severity, false AS complained,
-      d.descadastrado_em IS NOT NULL AS unsubscribed
-    FROM public.destinatario d
-    WHERE d.campanha_id=ANY(p_campaign_ids) AND d.is_lembrete=p_is_reminder
-      AND nullif(d.email,'') IS NOT NULL
-    UNION ALL
-    -- Events remain attributed to both main and reminder rollups, including
-    -- events without a matching recipient row.
-    SELECT e.campanha_id, e.email, 0,
-      e.tipo='email.sent',
-      e.tipo IN ('email.delivered','email.opened','email.clicked','email.complained'),
-      e.tipo='email.opened', e.tipo='email.clicked', e.tipo='email.bounced',
-      CASE WHEN e.tipo<>'email.bounced' THEN 0
-        WHEN e.bounce_permanente IS TRUE OR lower(btrim(e.bounce_tipo_bruto)) IN ('permanent','hard') THEN 3
-        WHEN lower(btrim(e.bounce_tipo_bruto)) IN ('transient','temporary','soft','delayed') THEN 2
-        ELSE 1 END,
-      e.tipo='email.complained', false
-    FROM public.evento_email e
-    WHERE e.campanha_id=ANY(p_campaign_ids)
-      AND nullif(e.email,'') IS NOT NULL
-  ), contacts AS (
-    SELECT f.campanha_id,f.email,sum(recipients) AS recipients,
-      bool_or(sent) AS sent, bool_or(delivered) AS delivered,
-      bool_or(opened) AS opened, bool_or(clicked) AS clicked,
-      bool_or(bounced) AS bounced, max(severity) AS severity,
-      bool_or(complained) AS complained, bool_or(unsubscribed) AS unsubscribed
-    FROM facts f GROUP BY f.campanha_id,f.email
-  )
-  SELECT c.campanha_id,sum(c.recipients)::bigint,
-    count(*) FILTER(WHERE sent),count(*) FILTER(WHERE delivered),
-    count(*) FILTER(WHERE opened),count(*) FILTER(WHERE clicked),
-    count(*) FILTER(WHERE bounced),
-    count(*) FILTER(WHERE bounced AND severity=3),
-    count(*) FILTER(WHERE bounced AND severity=2),
-    count(*) FILTER(WHERE bounced AND severity IN (0,1)),
-    count(*) FILTER(WHERE complained),count(*) FILTER(WHERE unsubscribed)
-  FROM contacts c GROUP BY c.campanha_id;
-$$;
-
--- One aggregated join replaces the two correlated EXISTS lookups per recipient.
--- The OR preserves both match keys; existing recipient-id and resend-id indexes
--- are reused, and a row matching both keys is joined only once.
-CREATE OR REPLACE FUNCTION public.account_campaign_reputation_counts_14d()
-RETURNS jsonb
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-  WITH bounds AS (
-    SELECT now() - interval '14 days' AS periodo_inicio, now() AS periodo_fim
-  ),
-  cohort AS MATERIALIZED (
-    SELECT d.id, d.resend_email_id, d.entregue_em
-    FROM public.destinatario d
-    CROSS JOIN bounds b
-    WHERE d.enviado_em >= b.periodo_inicio
-      AND d.enviado_em < b.periodo_fim
-  ),
-  recipient_event_flags AS (
-    SELECT
-      d.id,
-      bool_or(e.tipo = 'email.bounced' AND e.bounce_permanente IS TRUE) AS bounced_permanently,
-      bool_or(e.tipo = 'email.complained') AS complained
-    FROM cohort d
-    LEFT JOIN public.evento_email e
-      ON (e.destinatario_id = d.id
-        OR (d.resend_email_id IS NOT NULL AND e.resend_email_id = d.resend_email_id))
-      AND e.tipo IN ('email.bounced','email.complained')
-    GROUP BY d.id
-  ),
-  totals AS (
-    SELECT
-      count(*)::integer AS total_enviado,
-      count(*) FILTER (WHERE d.entregue_em IS NOT NULL)::integer AS total_entregue,
-      count(*) FILTER (WHERE coalesce(e.bounced_permanently, false))::integer AS bounces_permanentes,
-      count(*) FILTER (WHERE coalesce(e.complained, false))::integer AS reclamacoes
-    FROM cohort d
-    LEFT JOIN recipient_event_flags e ON e.id = d.id
-  )
-  SELECT jsonb_build_object(
-    'periodo_inicio', b.periodo_inicio,
-    'periodo_fim', b.periodo_fim,
-    'total_enviado', t.total_enviado,
-    'total_entregue', t.total_entregue,
-    'bounces_permanentes', t.bounces_permanentes,
-    'reclamacoes', t.reclamacoes
-  )
-  FROM bounds b CROSS JOIN totals t;
-$$;
-
-REVOKE ALL ON FUNCTION public.campaign_email_rollups(uuid[],boolean)
-  FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.campaign_email_rollups(uuid[],boolean)
-  TO service_role;
-REVOKE ALL ON FUNCTION public.account_campaign_reputation_counts_14d()
-  FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.account_campaign_reputation_counts_14d()
-  TO service_role;
-
--- Keep one result set for timings and exact output comparisons in the editor.
-CREATE TEMP TABLE campaign_metrics_scale_verification (
-  secao text NOT NULL,
-  funcao text,
-  duracao_ms numeric,
-  limite_ms integer,
-  aprovado boolean,
-  campanha_id uuid,
-  lembrete boolean,
-  anterior jsonb,
-  nova jsonb,
-  iguais boolean,
-  metadados jsonb
-) ON COMMIT PRESERVE ROWS;
-
-DO $measure$
-DECLARE
-  v_ids uuid[];
-  v_started timestamptz;
-  v_duration numeric;
-BEGIN
-  SELECT coalesce(array_agg(id),'{}'::uuid[]) INTO v_ids
+  SELECT COALESCE(array_agg(id), '{}'::uuid[])
+  INTO v_campaign_ids
   FROM public.campanha;
 
-  v_started := clock_timestamp();
-  PERFORM * FROM public.campaign_email_rollups(v_ids,false);
-  v_duration := extract(epoch FROM clock_timestamp()-v_started)*1000;
-  INSERT INTO campaign_metrics_scale_verification(secao,funcao,duracao_ms,limite_ms,aprovado)
-  VALUES('medicao','campaign_email_rollups',v_duration,1500,v_duration<1500);
-
-  v_started := clock_timestamp();
-  PERFORM public.account_campaign_reputation_counts_14d();
-  v_duration := extract(epoch FROM clock_timestamp()-v_started)*1000;
-  INSERT INTO campaign_metrics_scale_verification(secao,funcao,duracao_ms,limite_ms,aprovado)
-  VALUES('medicao','account_campaign_reputation_counts_14d',v_duration,500,v_duration<500);
-END;
-$measure$;
-
--- Compare principal and reminder results for every campaign in this database.
--- With the current eight campaigns this yields the requested 16 rows.
-INSERT INTO campaign_metrics_scale_verification(
-  secao,campanha_id,lembrete,anterior,nova,iguais
-)
-WITH ids AS (
-  SELECT coalesce(array_agg(id),'{}'::uuid[]) AS ids FROM public.campanha
-), previous AS (
-  SELECT p.*,m.lembrete
-  FROM ids CROSS JOIN (VALUES(false),(true)) m(lembrete)
-  CROSS JOIN LATERAL pg_temp.campaign_email_rollups_previous(ids.ids,m.lembrete) p
-), current AS (
-  SELECT n.*,m.lembrete
-  FROM ids CROSS JOIN (VALUES(false),(true)) m(lembrete)
-  CROSS JOIN LATERAL public.campaign_email_rollups(ids.ids,m.lembrete) n
-)
-SELECT 'comparacao',c.id,m.lembrete,
-  coalesce(to_jsonb(p)-'campanha_id'-'lembrete','{}'::jsonb),
-  coalesce(to_jsonb(n)-'campanha_id'-'lembrete','{}'::jsonb),
-  coalesce(to_jsonb(p)-'campanha_id'-'lembrete','{}'::jsonb)
-    = coalesce(to_jsonb(n)-'campanha_id'-'lembrete','{}'::jsonb)
-FROM public.campanha c CROSS JOIN (VALUES(false),(true)) m(lembrete)
-LEFT JOIN previous p ON p.campanha_id=c.id AND p.lembrete=m.lembrete
-LEFT JOIN current n ON n.campanha_id=c.id AND n.lembrete=m.lembrete
-ORDER BY c.id,m.lembrete;
-
--- now() is transaction-stable, so both JSON values use identical period bounds.
-WITH compared AS MATERIALIZED (
+  v_started_at := clock_timestamp();
+  INSERT INTO campaign_email_rollup_live (
+    campanha_id, is_lembrete, destinatarios, enviados, entregues,
+    aberturas, cliques, bounces, "bouncesPermanentes",
+    "bouncesTemporarios", "bouncesIndeterminados", reclamacoes,
+    descadastros, calculado_em
+  )
   SELECT
-    pg_temp.account_campaign_reputation_counts_14d_previous() AS anterior,
-    public.account_campaign_reputation_counts_14d() AS nova
-)
-INSERT INTO campaign_metrics_scale_verification(secao,funcao,anterior,nova,iguais)
-SELECT 'comparacao','account_campaign_reputation_counts_14d',
-  anterior,nova,anterior=nova
-FROM compared;
+    r.campanha_id, false, r.destinatarios, r.enviados, r.entregues,
+    r.aberturas, r.cliques, r.bounces, r."bouncesPermanentes",
+    r."bouncesTemporarios", r."bouncesIndeterminados", r.reclamacoes,
+    r.descadastros, clock_timestamp()
+  FROM public.campaign_email_rollups(v_campaign_ids, false) AS r;
+  INSERT INTO campaign_metrics_calculation_time
+  VALUES (
+    'campaign_email_rollups_principal',
+    GREATEST(0, (extract(epoch FROM clock_timestamp() - v_started_at) * 1000)::bigint)
+  );
 
--- Refuse to commit changed metric values. Timing targets are reported in the
--- final rows for review; the timing recorded is a warm run after preflight.
-DO $assert_equal_results$
+  v_started_at := clock_timestamp();
+  INSERT INTO campaign_email_rollup_live (
+    campanha_id, is_lembrete, destinatarios, enviados, entregues,
+    aberturas, cliques, bounces, "bouncesPermanentes",
+    "bouncesTemporarios", "bouncesIndeterminados", reclamacoes,
+    descadastros, calculado_em
+  )
+  SELECT
+    r.campanha_id, true, r.destinatarios, r.enviados, r.entregues,
+    r.aberturas, r.cliques, r.bounces, r."bouncesPermanentes",
+    r."bouncesTemporarios", r."bouncesIndeterminados", r.reclamacoes,
+    r.descadastros, clock_timestamp()
+  FROM public.campaign_email_rollups(v_campaign_ids, true) AS r;
+  INSERT INTO campaign_metrics_calculation_time
+  VALUES (
+    'campaign_email_rollups_lembrete',
+    GREATEST(0, (extract(epoch FROM clock_timestamp() - v_started_at) * 1000)::bigint)
+  );
+
+  v_started_at := clock_timestamp();
+  INSERT INTO account_campaign_reputation_live (id, metricas, calculado_em)
+  SELECT 1, public.account_campaign_reputation_counts_14d(), clock_timestamp();
+  INSERT INTO campaign_metrics_calculation_time
+  VALUES (
+    'account_campaign_reputation_counts_14d',
+    GREATEST(0, (extract(epoch FROM clock_timestamp() - v_started_at) * 1000)::bigint)
+  );
+
+  v_calculated_at := clock_timestamp();
+  UPDATE campaign_email_rollup_live
+  SET calculado_em = v_calculated_at;
+
+  -- Keep a cache row for every campaign and both send types, even when the
+  -- existing function has no result row for an empty campaign.
+  INSERT INTO campaign_email_rollup_live (
+    campanha_id, is_lembrete, destinatarios, enviados, entregues,
+    aberturas, cliques, bounces, "bouncesPermanentes",
+    "bouncesTemporarios", "bouncesIndeterminados", reclamacoes,
+    descadastros, calculado_em
+  )
+  SELECT
+    c.id, send_type.is_lembrete, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    v_calculated_at
+  FROM public.campanha AS c
+  CROSS JOIN (VALUES (false), (true)) AS send_type(is_lembrete)
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM campaign_email_rollup_live AS live
+    WHERE live.campanha_id = c.id
+      AND live.is_lembrete = send_type.is_lembrete
+  );
+
+  UPDATE account_campaign_reputation_live
+  SET calculado_em = v_calculated_at;
+END;
+$seed_campaign_metrics_cache$;
+
+INSERT INTO public.campaign_email_rollup_cache (
+  campanha_id, is_lembrete, destinatarios, enviados, entregues,
+  aberturas, cliques, bounces, "bouncesPermanentes",
+  "bouncesTemporarios", "bouncesIndeterminados", reclamacoes,
+  descadastros, calculado_em
+)
+SELECT
+  campanha_id, is_lembrete, destinatarios, enviados, entregues,
+  aberturas, cliques, bounces, "bouncesPermanentes",
+  "bouncesTemporarios", "bouncesIndeterminados", reclamacoes,
+  descadastros, calculado_em
+FROM campaign_email_rollup_live
+ON CONFLICT (campanha_id, is_lembrete) DO UPDATE SET
+  destinatarios = EXCLUDED.destinatarios,
+  enviados = EXCLUDED.enviados,
+  entregues = EXCLUDED.entregues,
+  aberturas = EXCLUDED.aberturas,
+  cliques = EXCLUDED.cliques,
+  bounces = EXCLUDED.bounces,
+  "bouncesPermanentes" = EXCLUDED."bouncesPermanentes",
+  "bouncesTemporarios" = EXCLUDED."bouncesTemporarios",
+  "bouncesIndeterminados" = EXCLUDED."bouncesIndeterminados",
+  reclamacoes = EXCLUDED.reclamacoes,
+  descadastros = EXCLUDED.descadastros,
+  calculado_em = EXCLUDED.calculado_em;
+
+INSERT INTO public.account_campaign_reputation_cache (id, metricas, calculado_em)
+SELECT id, metricas, calculado_em
+FROM account_campaign_reputation_live
+ON CONFLICT (id) DO UPDATE SET
+  metricas = EXCLUDED.metricas,
+  calculado_em = EXCLUDED.calculado_em;
+
+DO $verify_campaign_metrics_cache$
+DECLARE
+  v_rollup_mismatches bigint;
+  v_reputation_mismatches bigint;
 BEGIN
-  IF EXISTS (
-    SELECT 1 FROM campaign_metrics_scale_verification
-    WHERE secao='comparacao' AND iguais IS DISTINCT FROM true
-  ) THEN
-    RAISE EXCEPTION 'Migração interrompida: uma ou mais métricas mudaram.';
+  SELECT count(*)
+  INTO v_rollup_mismatches
+  FROM campaign_email_rollup_live AS live
+  FULL JOIN public.campaign_email_rollup_cache AS cached
+    ON cached.campanha_id = live.campanha_id
+   AND cached.is_lembrete = live.is_lembrete
+  WHERE live.campanha_id IS NULL
+     OR cached.campanha_id IS NULL
+     OR cached.destinatarios IS DISTINCT FROM live.destinatarios
+     OR cached.enviados IS DISTINCT FROM live.enviados
+     OR cached.entregues IS DISTINCT FROM live.entregues
+     OR cached.aberturas IS DISTINCT FROM live.aberturas
+     OR cached.cliques IS DISTINCT FROM live.cliques
+     OR cached.bounces IS DISTINCT FROM live.bounces
+     OR cached."bouncesPermanentes" IS DISTINCT FROM live."bouncesPermanentes"
+     OR cached."bouncesTemporarios" IS DISTINCT FROM live."bouncesTemporarios"
+     OR cached."bouncesIndeterminados" IS DISTINCT FROM live."bouncesIndeterminados"
+     OR cached.reclamacoes IS DISTINCT FROM live.reclamacoes
+     OR cached.descadastros IS DISTINCT FROM live.descadastros;
+
+  SELECT count(*)
+  INTO v_reputation_mismatches
+  FROM account_campaign_reputation_live AS live
+  FULL JOIN public.account_campaign_reputation_cache AS cached
+    ON cached.id = live.id
+  WHERE live.id IS NULL
+     OR cached.id IS NULL
+     OR cached.metricas IS DISTINCT FROM live.metricas;
+
+  IF v_rollup_mismatches <> 0 OR v_reputation_mismatches <> 0 THEN
+    RAISE EXCEPTION
+      'Cache diverge do resultado calculado: rollups=%, reputação=%',
+      v_rollup_mismatches, v_reputation_mismatches;
   END IF;
 END;
-$assert_equal_results$;
+$verify_campaign_metrics_cache$;
+
+-- O SQL Editor retorna apenas o último SELECT. A comparação e a medição ficam
+-- nesta transação, e o resultado é exibido antes do COMMIT.
+SELECT
+  (SELECT count(*) FROM public.campaign_email_rollup_cache) AS campaign_cache_rows,
+  (SELECT count(*) FROM public.account_campaign_reputation_cache) AS reputation_cache_rows,
+  (SELECT count(*) FROM campaign_email_rollup_live) AS expected_campaign_rows,
+  (SELECT count(*) FROM campaign_email_rollup_live AS live
+    JOIN public.campaign_email_rollup_cache AS cached
+      USING (campanha_id, is_lembrete)
+    WHERE cached.destinatarios IS DISTINCT FROM live.destinatarios
+       OR cached.enviados IS DISTINCT FROM live.enviados
+       OR cached.entregues IS DISTINCT FROM live.entregues
+       OR cached.aberturas IS DISTINCT FROM live.aberturas
+       OR cached.cliques IS DISTINCT FROM live.cliques
+       OR cached.bounces IS DISTINCT FROM live.bounces
+       OR cached."bouncesPermanentes" IS DISTINCT FROM live."bouncesPermanentes"
+       OR cached."bouncesTemporarios" IS DISTINCT FROM live."bouncesTemporarios"
+       OR cached."bouncesIndeterminados" IS DISTINCT FROM live."bouncesIndeterminados"
+       OR cached.reclamacoes IS DISTINCT FROM live.reclamacoes
+       OR cached.descadastros IS DISTINCT FROM live.descadastros
+  ) AS campaign_value_mismatches,
+  (SELECT count(*) FROM account_campaign_reputation_live AS live
+    JOIN public.account_campaign_reputation_cache AS cached USING (id)
+    WHERE cached.metricas IS DISTINCT FROM live.metricas
+  ) AS reputation_value_mismatches,
+  (SELECT duracao_ms FROM campaign_metrics_calculation_time
+    WHERE calculo = 'campaign_email_rollups_principal') AS rollup_principal_ms,
+  (SELECT duracao_ms FROM campaign_metrics_calculation_time
+    WHERE calculo = 'campaign_email_rollups_lembrete') AS rollup_lembrete_ms,
+  (SELECT duracao_ms FROM campaign_metrics_calculation_time
+    WHERE calculo = 'account_campaign_reputation_counts_14d') AS reputation_ms,
+  (SELECT sum(duracao_ms) FROM campaign_metrics_calculation_time) AS total_calculation_ms;
 
 COMMIT;
-
--- This is the final statement so the SQL editor returns the complete report.
-SELECT secao,funcao,duracao_ms,limite_ms,aprovado,campanha_id,lembrete,
-  anterior,nova,iguais,metadados
-FROM campaign_metrics_scale_verification
-ORDER BY CASE secao WHEN 'medicao' THEN 0 ELSE 1 END,
-  funcao,campanha_id,lembrete;

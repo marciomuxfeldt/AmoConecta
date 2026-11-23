@@ -372,6 +372,9 @@ describe("campaign recipient summary", () => {
         reclamacoes: { quantidade: 0, percentual: 0 },
         descadastros: { quantidade: 0, percentual: 0 },
       },
+      metricas_email_calculado_em: new Date().toISOString(),
+      metricas_email_lembrete: null,
+      metricas_email_lembrete_calculado_em: null,
       recencia: [],
     } as unknown as CampaignRecipientSummary;
 
@@ -418,6 +421,61 @@ describe("campaign recipient summary", () => {
     );
     expect(screen.getByTestId("recipient-reputation-bounce").textContent).toContain(
       "Acima do limite",
+    );
+  });
+
+  it("does not show zero-valued email metrics before the first cache calculation", () => {
+    const summary = {
+      total: 0,
+      total_na_lista: 0,
+      suprimidos_no_envio: 0,
+      permitidos_modo_teste: 0,
+      bloqueados_modo_teste: 0,
+      receberao_de_fato: 0,
+      status: {
+        pendente: 0,
+        enviado: 0,
+        entregue: 0,
+        bounce: 0,
+        bloqueado: 0,
+        suprimido: 0,
+        erro: 0,
+      },
+      status_lembrete: {
+        pendente: 0,
+        enviado: 0,
+        entregue: 0,
+        bounce: 0,
+        bloqueado: 0,
+        suprimido: 0,
+        erro: 0,
+      },
+      reputacao: null,
+      metricas_email: null,
+      metricas_email_calculado_em: null,
+      metricas_email_lembrete: null,
+      metricas_email_lembrete_calculado_em: null,
+      recencia: [],
+    } as unknown as CampaignRecipientSummary;
+
+    render(
+      <RecipientSummaryPanel
+        summary={summary}
+        loading={false}
+        onClear={() => undefined}
+        confirmClear={false}
+        onCancelClear={() => undefined}
+        canClear
+        clearPending={false}
+      />,
+    );
+
+    expect(screen.getByTestId("status-campaign-email-metrics-calculating").textContent).toContain(
+      "Calculando métricas",
+    );
+    expect(screen.queryByTestId("recipient-email-metric-enviados")).toBeNull();
+    expect(screen.getByTestId("status-campaign-email-metrics-freshness").textContent).toContain(
+      "aguardando a primeira atualização",
     );
   });
 });

@@ -1804,23 +1804,30 @@ components:
       type: object
       description: Approximation based on campaign recipients recorded locally, not the account-level SES reputation calculation.
       properties:
+        calculado_em:
+          type: ["string", "null"]
+          format: date-time
         periodo_inicio:
-          type: string
+          type: ["string", "null"]
           format: date-time
         periodo_fim:
-          type: string
+          type: ["string", "null"]
           format: date-time
         total_enviado:
-          type: integer
+          type: ["integer", "null"]
           minimum: 0
         total_entregue:
-          type: integer
+          type: ["integer", "null"]
           minimum: 0
         bounce:
-          $ref: "#/components/schemas/EngagementReputationMetric"
+          anyOf:
+            - $ref: "#/components/schemas/EngagementReputationMetric"
+            - type: "null"
         reclamacao:
-          $ref: "#/components/schemas/EngagementReputationMetric"
-      required: [periodo_inicio, periodo_fim, total_enviado, total_entregue, bounce, reclamacao]
+          anyOf:
+            - $ref: "#/components/schemas/EngagementReputationMetric"
+            - type: "null"
+      required: [calculado_em, periodo_inicio, periodo_fim, total_enviado, total_entregue, bounce, reclamacao]
     BiExportFilter:
       type: string
       enum: [todos, clicaram, abriram_sem_clicar, nao_abriram, bounce_ou_reclamacao]
@@ -1992,16 +1999,19 @@ components:
           type: string
           enum: [rascunho, agendada, enviando, pausada, concluida]
         enviados:
-          type: integer
+          type: ["integer", "null"]
         entregues:
-          type: integer
+          type: ["integer", "null"]
         abertos:
-          type: integer
+          type: ["integer", "null"]
         clicados:
-          type: integer
+          type: ["integer", "null"]
         destinatarios_total:
-          type: integer
+          type: ["integer", "null"]
           minimum: 0
+        metricas_calculadas_em:
+          type: ["string", "null"]
+          format: date-time
         agendada_para:
           type: ["string", "null"]
           format: date-time
@@ -2021,6 +2031,7 @@ components:
         - abertos
         - clicados
         - destinatarios_total
+        - metricas_calculadas_em
         - agendada_para
         - criado_em
         - criado_por_nome
@@ -2177,15 +2188,27 @@ components:
         status:
           $ref: "#/components/schemas/RecipientStatusSummary"
         reputacao:
-          $ref: "#/components/schemas/RecipientReputationSummary"
+          anyOf:
+            - $ref: "#/components/schemas/RecipientReputationSummary"
+            - type: "null"
         reputacao_avaliacao:
           $ref: "#/components/schemas/CampaignReputationEvaluation"
         metricas_email:
-          $ref: "#/components/schemas/CampaignEmailMetrics"
+          anyOf:
+            - $ref: "#/components/schemas/CampaignEmailMetrics"
+            - type: "null"
+        metricas_email_calculado_em:
+          type: ["string", "null"]
+          format: date-time
         status_lembrete:
           $ref: "#/components/schemas/RecipientStatusSummary"
         metricas_email_lembrete:
-          $ref: "#/components/schemas/CampaignEmailMetrics"
+          anyOf:
+            - $ref: "#/components/schemas/CampaignEmailMetrics"
+            - type: "null"
+        metricas_email_lembrete_calculado_em:
+          type: ["string", "null"]
+          format: date-time
         data_referencia_tipo:
           type: ["string", "null"]
           enum: [compra, acesso, criacao_conta, outro, null]
@@ -2205,7 +2228,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RecipientRecencyBucket"
-      required: [campanha_id, total, total_na_lista, suprimidos_no_envio, permitidos_modo_teste, bloqueados_modo_teste, receberao_de_fato, status, reputacao, reputacao_avaliacao, metricas_email, status_lembrete, metricas_email_lembrete, desengajados_total, desengajados_na_lista, bloqueados_desengajados, recencia, data_referencia_tipo, data_referencia_rotulo]
+      required: [campanha_id, total, total_na_lista, suprimidos_no_envio, permitidos_modo_teste, bloqueados_modo_teste, receberao_de_fato, status, reputacao, reputacao_avaliacao, metricas_email, metricas_email_calculado_em, status_lembrete, metricas_email_lembrete, metricas_email_lembrete_calculado_em, desengajados_total, desengajados_na_lista, bloqueados_desengajados, recencia, data_referencia_tipo, data_referencia_rotulo]
     CampaignRecipientsCleared:
       type: object
       properties:

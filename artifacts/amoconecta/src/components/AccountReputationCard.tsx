@@ -5,6 +5,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
+import { MetricFreshness } from './MetricFreshness';
 import {
   getGetEngagementReputationQueryKey,
   useGetEngagementReputation,
@@ -176,7 +177,45 @@ export function AccountReputationCard() {
     );
   }
 
-  if (!reputation || reputation.total_enviado <= 0) {
+  if (!reputation || reputation.calculado_em == null) {
+    return (
+      <section className="panel overflow-hidden" data-testid="status-account-reputation-calculating" aria-label="Calculando estimativa de reputação">
+        <div className="h-1.5 bg-[#d7ef56]" />
+        <div className="flex items-start gap-3 p-5 sm:p-6">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#f0f2db] text-[#657238]">
+            <MailCheck size={18} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-[#78833f]">Primeira atualização pendente</p>
+            <h2 className="mt-1 text-sm font-extrabold text-[#263044]">Calculando a estimativa de reputação.</h2>
+            <MetricFreshness calculadoEm={null} testId="status-account-reputation-freshness" />
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (
+    reputation.total_enviado == null ||
+    reputation.total_entregue == null ||
+    reputation.periodo_inicio == null ||
+    reputation.periodo_fim == null ||
+    !reputation.bounce ||
+    !reputation.reclamacao
+  ) {
+    return (
+      <section className="panel overflow-hidden" data-testid="status-account-reputation-invalid" role="alert">
+        <div className="h-1.5 bg-[#e96527]" />
+        <div className="p-5 sm:p-6">
+          <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-[#bd4f26]">Estimativa indisponível</p>
+          <h2 className="mt-1 text-sm font-extrabold text-[#263044]">Os dados armazenados estão incompletos.</h2>
+          <MetricFreshness calculadoEm={reputation.calculado_em} testId="status-account-reputation-freshness" />
+        </div>
+      </section>
+    );
+  }
+
+  if (reputation.total_enviado <= 0) {
     return (
       <section className="panel overflow-hidden" data-testid="status-account-reputation-empty" aria-label="Sem amostra para estimativa">
         <div className="h-1.5 bg-[#d7ef56]" />
@@ -188,6 +227,7 @@ export function AccountReputationCard() {
             <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-[#78833f]">Amostra ainda não formada</p>
             <h2 className="mt-1 text-sm font-extrabold tracking-[-0.02em] text-[#263044]">Sem envios e entregas suficientes no período.</h2>
             <p className="mt-1 text-xs leading-5 text-[#747783]">A estimativa aparece quando houver mensagens de campanha enviadas e entregues nos últimos 14 dias.</p>
+            <MetricFreshness calculadoEm={reputation.calculado_em} testId="status-account-reputation-freshness" />
           </div>
         </div>
       </section>
@@ -214,6 +254,7 @@ export function AccountReputationCard() {
               <p className="mt-1 font-mono text-[10px] tabular-nums text-[#777984]" data-testid="text-account-reputation-period">
                 {formatDate(reputation.periodo_inicio)} <span className="px-1 text-[#c2b8aa]">—</span> {formatDate(reputation.periodo_fim)}
               </p>
+              <MetricFreshness calculadoEm={reputation.calculado_em} testId="status-account-reputation-freshness" />
             </div>
           </div>
           <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#d8e5dc] bg-[#eff6f0] px-2.5 py-1.5 font-mono text-[9px] uppercase tracking-[0.08em] text-[#477653]" data-testid="status-account-reputation-sample">

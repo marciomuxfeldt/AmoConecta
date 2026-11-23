@@ -15,23 +15,24 @@ export type CampaignEmailRollup = {
   descadastros: number;
 };
 
-export function emptyEmailRollup(): CampaignEmailRollup {
-  return {
-    destinatarios: 0, enviados: 0, entregues: 0, aberturas: 0, cliques: 0,
-    bounces: 0, bouncesPermanentes: 0, bouncesTemporarios: 0,
-    bouncesIndeterminados: 0, reclamacoes: 0, descadastros: 0,
-  };
-}
+export type CachedCampaignEmailRollup = CampaignEmailRollup & {
+  campanha_id: string;
+  calculado_em: string;
+};
 
 export async function loadCampaignReadRollups(campaignIds: string[], isReminder = false) {
-  const output = new Map<string, CampaignEmailRollup>();
+  const output = new Map<string, CachedCampaignEmailRollup>();
   if (!campaignIds.length) return output;
-  const { data, error } = await supabaseAdminClient().rpc("campaign_email_rollups", {
-    p_campaign_ids: campaignIds, p_is_reminder: isReminder,
-  });
+  const { data, error } = await supabaseAdminClient()
+    .from("campaign_email_rollup_cache")
+    .select(
+      "campanha_id,is_lembrete,destinatarios,enviados,entregues,aberturas,cliques,bounces,bouncesPermanentes,bouncesTemporarios,bouncesIndeterminados,reclamacoes,descadastros,calculado_em",
+    )
+    .in("campanha_id", campaignIds)
+    .eq("is_lembrete", isReminder);
   if (error) throw error;
   for (const row of data ?? []) {
-    output.set(row.campanha_id, row as CampaignEmailRollup);
+    output.set(row.campanha_id, row as CachedCampaignEmailRollup);
   }
   return output;
 }

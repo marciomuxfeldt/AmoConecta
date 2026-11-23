@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { Link, useLocation } from 'wouter';
 import { AccountReputationCard } from '../components/AccountReputationCard';
+import { MetricFreshness } from '../components/MetricFreshness';
 import { ScrollConfirmation } from '../components/ScrollConfirmation';
 import {
   CampaignStatus,
@@ -510,11 +511,12 @@ function CampaignTable({ campaigns }: { campaigns: CampaignListItem[] }) {
             <p className="truncate text-sm font-extrabold text-[#263044]" data-testid={`text-campaign-name-${campaign.id}`}>{campaign.nome}</p>
             <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.08em] text-[#99959a]">Criada em {formatDate(campaign.criado_em)}</p>
             {campaign.criado_por_nome || campaign.criado_por_email ? <p className="mt-1 truncate text-[11px] font-semibold text-[#777984]" data-testid={`text-campaign-creator-${campaign.id}`}>Criada por {campaign.criado_por_nome ?? campaign.criado_por_email}{campaign.criado_por_nome && campaign.criado_por_email ? ` · ${campaign.criado_por_email}` : ''}</p> : null}
+            <MetricFreshness calculadoEm={campaign.metricas_calculadas_em} testId={`status-campaign-metrics-${campaign.id}`} />
           </div>
           <div><StatusPill status={campaign.status} /></div>
-          <div><span className="text-sm font-bold tabular-nums text-[#263044]">{formatNumber(campaign.destinatarios_total)}</span><span className="mt-1 block font-mono text-[9px] uppercase text-[#aaa3a1] md:hidden">destinatários</span></div>
-          <div><span className="text-sm font-bold tabular-nums text-[#42495b]">{formatNumber(campaign.enviados)}</span><span className="mt-1 block font-mono text-[9px] uppercase text-[#aaa3a1] md:hidden">enviados</span></div>
-          <div><span className="text-sm font-bold tabular-nums text-[#42495b]">{formatNumber(campaign.entregues)}</span><span className="mt-1 block font-mono text-[9px] uppercase text-[#aaa3a1] md:hidden">entregues</span></div>
+          <div><span className="text-sm font-bold tabular-nums text-[#263044]">{campaign.destinatarios_total == null ? '—' : formatNumber(campaign.destinatarios_total)}</span><span className="mt-1 block font-mono text-[9px] uppercase text-[#aaa3a1] md:hidden">destinatários</span></div>
+          <div><span className="text-sm font-bold tabular-nums text-[#42495b]">{campaign.enviados == null ? '—' : formatNumber(campaign.enviados)}</span><span className="mt-1 block font-mono text-[9px] uppercase text-[#aaa3a1] md:hidden">enviados</span></div>
+          <div><span className="text-sm font-bold tabular-nums text-[#42495b]">{campaign.entregues == null ? '—' : formatNumber(campaign.entregues)}</span><span className="mt-1 block font-mono text-[9px] uppercase text-[#aaa3a1] md:hidden">entregues</span></div>
           <div className="col-span-2 border-t border-[#f0e9e0] pt-3 md:col-span-1 md:border-0 md:pt-0">
             <span className="flex items-center gap-2 text-xs font-semibold text-[#6d7180]"><Clock3 size={13} className="text-[#d35f2a]" /> {campaign.agendada_para ? formatDate(campaign.agendada_para) : 'Sem agendamento'}</span>
           </div>
@@ -838,7 +840,7 @@ function CampaignForm({
   recipientSection,
   onCancel,
   cancelPending = false,
-  campaignHasSentMessages = false,
+  campaignHasSentMessages = null,
   recipientsLoading = false,
 }: {
   campaign?: Campaign;
@@ -862,7 +864,7 @@ function CampaignForm({
   recipientSection?: ReactNode;
   onCancel?: () => void;
   cancelPending?: boolean;
-  campaignHasSentMessages?: boolean;
+  campaignHasSentMessages?: boolean | null;
   recipientsLoading?: boolean;
 }) {
   const create = useCreateCampaign();
@@ -1280,14 +1282,16 @@ function CampaignForm({
               <div className="min-w-0">
                 <p className="text-xs font-extrabold text-[#263044]">Campanha cancelada</p>
                 <p className="mt-1 text-[11px] leading-5 text-[#777984]">
-                  {campaignHasSentMessages
+                  {campaignHasSentMessages === true
                     ? 'Já houve envio. Esta campanha é terminal; um lote ativo pode concluir. Crie outra campanha para um novo envio.'
                     : recipientsLoading
                       ? 'Verificando se algum e-mail foi enviado.'
+                      : campaignHasSentMessages == null
+                        ? 'Aguardando a atualização das métricas para confirmar se houve envio.'
                       : 'Campanhas canceladas antigas sem envios podem ser reabertas como rascunho.'}
                 </p>
               </div>
-              {!campaignHasSentMessages && !recipientsLoading && (
+              {campaignHasSentMessages === false && !recipientsLoading && (
                 <button type="button" onClick={onCancel} disabled={cancelPending} className="action-button action-button-secondary" data-testid="button-reopen-cancelled-campaign">
                   {cancelPending ? <LoaderCircle size={15} className="animate-spin" /> : <RotateCcw size={15} />} Reabrir como rascunho
                 </button>
@@ -2024,23 +2028,27 @@ export function RecipientSummaryPanel({
     { key: 'erro', label: 'Erro', tone: 'text-[#a64220]', dot: 'bg-[#bd4f26]' },
   ] as const;
   const maxRecency = Math.max(...(summary?.recencia.map((item) => item.quantidade) ?? [1]), 1);
-  const reputationMetrics = summary?.reputacao
+  const reputationMetrics = summary?.reputacao &&
+    summary.metricas_email_calculado_em != null
     ? [
         {
           key: 'bounce',
           label: 'Bounce permanente',
           description: 'Endereços rejeitados permanentemente pelo provedor.',
           metric: summary.reputacao.bounce,
+          denominator: summary.reputacao.total_enviado,
         },
         {
           key: 'reclamacao',
           label: 'Reclamação',
           description: 'Destinatários que marcaram a mensagem como spam.',
           metric: summary.reputacao.reclamacao,
+          denominator: summary.reputacao.total_entregue,
         },
       ]
     : [];
-  const emailMetrics = summary?.metricas_email
+  const emailMetrics = summary?.metricas_email &&
+    summary.metricas_email_calculado_em != null
     ? [
         { key: 'enviados', label: 'Enviados', base: 'lista', metric: summary.metricas_email.enviados },
         { key: 'entregues', label: 'Entrega confirmada em algum momento', base: 'enviados', metric: summary.metricas_email.entregues },
@@ -2130,15 +2138,22 @@ export function RecipientSummaryPanel({
                 <h3 className="text-sm font-extrabold text-[#263044]">Resultados do envio</h3>
                 <p className="mt-1 text-xs text-[#7d7e87]">Enviados usam o total da lista; entregues e bounces usam enviados; abertura, clique, reclamação e descadastro usam entregues.</p>
                 <p className="mt-1 text-xs text-[#7d7e87]">O status atual mostra a situação de agora; a entrega confirmada em algum momento inclui quem recebeu a mensagem antes de mudar para bounce.</p>
+                <MetricFreshness calculadoEm={summary?.metricas_email_calculado_em} testId="status-campaign-email-metrics-freshness" />
+                <MetricFreshness calculadoEm={summary?.metricas_email_lembrete_calculado_em} testId="status-campaign-reminder-metrics-freshness" />
               </div>
             </div>
+            {!summary?.metricas_email_calculado_em && (
+              <p className="mt-4 rounded-lg border border-[#e5ddd0] bg-[#fffdf9] px-3 py-2.5 text-xs text-[#6d7180]" role="status" data-testid="status-campaign-email-metrics-calculating">
+                Calculando métricas do envio; os valores aparecem após a primeira atualização.
+              </p>
+            )}
             {emailMetrics.length > 0 && (
               <>
                 <div className="mt-4 rounded-xl border border-[#263044] bg-[#263044] p-5 text-[#fffaf6]" data-testid="recipient-email-metric-cliques">
                   <span className="font-mono text-[10px] font-bold uppercase tracking-[.12em] text-[#d7ef56]">Indicador principal · Cliques únicos</span>
                   <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-                    <strong className="text-4xl font-extrabold tabular-nums tracking-[-.07em]">{formatNumber(summary?.metricas_email.cliques.quantidade)}</strong>
-                    <span className="rounded-full bg-[#d7ef56] px-3 py-1.5 text-xs font-extrabold text-[#263044]">{formatPercentage(summary?.metricas_email.cliques.percentual ?? 0)} sobre entregues</span>
+                    <strong className="text-4xl font-extrabold tabular-nums tracking-[-.07em]">{formatNumber(summary?.metricas_email?.cliques.quantidade)}</strong>
+                    <span className="rounded-full bg-[#d7ef56] px-3 py-1.5 text-xs font-extrabold text-[#263044]">{formatPercentage(summary?.metricas_email?.cliques.percentual ?? 0)} sobre entregues</span>
                   </div>
                 </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -2169,9 +2184,7 @@ export function RecipientSummaryPanel({
              <div className="mt-4 grid gap-3 sm:grid-cols-2">
                {reputationMetrics.map((item) => {
                  const tone = reputationTone(item.metric.percentual, item.metric.limite_percentual);
-                  const denominator = item.key === 'bounce'
-                    ? summary?.reputacao.total_enviado
-                    : summary?.reputacao.total_entregue;
+                   const denominator = item.denominator;
                   const denominatorLabel = item.key === 'bounce' ? 'enviados' : 'entregues';
                  return (
                    <div key={item.key} className={`rounded-xl border p-4 ${tone.card}`} data-testid={`recipient-reputation-${item.key}`}>
@@ -3078,10 +3091,17 @@ export function CampaignDetailPage({ user, campaignId }: { user: SessionUser; ca
           />
           <CampaignForm
             campaign={campaign}
-            campaignHasSentMessages={
-              (recipientSummaryQuery.data?.metricas_email.enviados.quantidade ?? 0) > 0 ||
-              (recipientSummaryQuery.data?.metricas_email_lembrete.enviados.quantidade ?? 0) > 0
-            }
+            campaignHasSentMessages={(() => {
+              const summary = recipientSummaryQuery.data;
+              const hasSent =
+                (summary?.metricas_email?.enviados.quantidade ?? 0) > 0 ||
+                (summary?.metricas_email_lembrete?.enviados.quantidade ?? 0) > 0;
+              if (hasSent) return true;
+              return summary?.metricas_email_calculado_em != null &&
+                summary.metricas_email_lembrete_calculado_em != null
+                ? false
+                : null;
+            })()}
             recipientsLoading={recipientSummaryQuery.isLoading}
              recipientSection={
                <CampaignRecipientsBlock

@@ -11,12 +11,22 @@ import type { EngagementReputationMetric } from './engagementReputationMetric';
  * Approximation based on campaign recipients recorded locally, not the account-level SES reputation calculation.
  */
 export interface EngagementReputation {
-  periodo_inicio: Date;
-  periodo_fim: Date;
-  /** @minimum 0 */
-  total_enviado: number;
-  /** @minimum 0 */
-  total_entregue: number;
-  bounce: EngagementReputationMetric;
-  reclamacao: EngagementReputationMetric;
+  /** @nullable */
+  calculado_em: Date | null;
+  /** @nullable */
+  periodo_inicio: Date | null;
+  /** @nullable */
+  periodo_fim: Date | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  total_enviado: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  total_entregue: number | null;
+  bounce: EngagementReputationMetric | null;
+  reclamacao: EngagementReputationMetric | null;
 }

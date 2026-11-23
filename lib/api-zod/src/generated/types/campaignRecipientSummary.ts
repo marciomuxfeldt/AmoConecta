@@ -44,11 +44,15 @@ export interface CampaignRecipientSummary {
      */
   receberao_de_fato: number;
   status: RecipientStatusSummary;
-  reputacao: RecipientReputationSummary;
+  reputacao: RecipientReputationSummary | null;
   reputacao_avaliacao: CampaignReputationEvaluation;
-  metricas_email: CampaignEmailMetrics;
+  metricas_email: CampaignEmailMetrics | null;
+  /** @nullable */
+  metricas_email_calculado_em: Date | null;
   status_lembrete: RecipientStatusSummary;
-  metricas_email_lembrete: CampaignEmailMetrics;
+  metricas_email_lembrete: CampaignEmailMetrics | null;
+  /** @nullable */
+  metricas_email_lembrete_calculado_em: Date | null;
   /** @nullable */
   data_referencia_tipo: CampaignRecipientSummaryDataReferenciaTipo;
   /** Rótulo para a data de referência desta lista, sem assumir que seja uma compra. */
