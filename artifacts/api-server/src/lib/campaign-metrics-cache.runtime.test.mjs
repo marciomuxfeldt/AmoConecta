@@ -204,11 +204,12 @@ test("keeps completed campaigns cached until their six-hour refresh is due", asy
   assert.equal(calls.persistence.length, 0);
 });
 
-test("refreshes only non-completed campaigns after ten minutes", async () => {
+test("refreshes only non-terminal campaigns after ten minutes", async () => {
   const activeCampaignId = campaignId;
   const completedCampaignId = "00000000-0000-0000-0000-000000000102";
+  const canceledCampaignId = "00000000-0000-0000-0000-000000000103";
   const staleActive = new Date(Date.now() - 11 * 60_000).toISOString();
-  const staleCompleted = new Date(Date.now() - 5 * 60 * 60_000).toISOString();
+  const staleTerminal = new Date(Date.now() - 5 * 60 * 60_000).toISOString();
   const freshReputation = { calculado_em: new Date().toISOString() };
   const rollup = {
     campanha_id: activeCampaignId,
@@ -228,12 +229,15 @@ test("refreshes only non-completed campaigns after ten minutes", async () => {
     campaigns: [
       { id: activeCampaignId, status: "enviando" },
       { id: completedCampaignId, status: "concluida" },
+      { id: canceledCampaignId, status: "cancelada" },
     ],
     rollupCache: [
       { campanha_id: activeCampaignId, is_lembrete: false, calculado_em: staleActive },
       { campanha_id: activeCampaignId, is_lembrete: true, calculado_em: staleActive },
-      { campanha_id: completedCampaignId, is_lembrete: false, calculado_em: staleCompleted },
-      { campanha_id: completedCampaignId, is_lembrete: true, calculado_em: staleCompleted },
+      { campanha_id: completedCampaignId, is_lembrete: false, calculado_em: staleTerminal },
+      { campanha_id: completedCampaignId, is_lembrete: true, calculado_em: staleTerminal },
+      { campanha_id: canceledCampaignId, is_lembrete: false, calculado_em: staleTerminal },
+      { campanha_id: canceledCampaignId, is_lembrete: true, calculado_em: staleTerminal },
     ],
     reputationCache: freshReputation,
     rollups: { false: [rollup], true: [] },
@@ -260,27 +264,33 @@ test("refreshes only non-completed campaigns after ten minutes", async () => {
   assert.equal(calls.tableWrites.length, 0);
 });
 
-test("refreshes a completed campaign after six hours", async () => {
+test("refreshes concluded and canceled campaigns after six hours", async () => {
+  const canceledCampaignId = "00000000-0000-0000-0000-000000000103";
   const stale = new Date(Date.now() - (6 * 60 + 1) * 60_000).toISOString();
   const { client, calls } = createClient({
-    campaigns: [{ id: campaignId, status: "concluida" }],
+    campaigns: [
+      { id: campaignId, status: "concluida" },
+      { id: canceledCampaignId, status: "cancelada" },
+    ],
     rollupCache: [
       { campanha_id: campaignId, is_lembrete: false, calculado_em: stale },
       { campanha_id: campaignId, is_lembrete: true, calculado_em: stale },
+      { campanha_id: canceledCampaignId, is_lembrete: false, calculado_em: stale },
+      { campanha_id: canceledCampaignId, is_lembrete: true, calculado_em: stale },
     ],
     reputationCache: { calculado_em: new Date().toISOString() },
   });
 
   const result = await refreshCampaignMetricsCache(Date.now(), client);
 
-  assert.deepEqual(result, { status: "refreshed", campaigns: 1 });
+  assert.deepEqual(result, { status: "refreshed", campaigns: 2 });
   assert.deepEqual(
     calls.rpc.filter(({ name }) => name === "campaign_email_rollups")
       .map(({ args }) => [args.p_campaign_ids, args.p_is_reminder]),
-    [[[campaignId], false]],
+    [[[campaignId, canceledCampaignId], false]],
   );
   assert.equal(calls.persistence.length, 1);
-  assert.equal(calls.persistence[0].p_rollups.length, 2);
+  assert.equal(calls.persistence[0].p_rollups.length, 4);
 });
 
 test("skips reminder rollups for campaigns with no reminder recipients", async () => {

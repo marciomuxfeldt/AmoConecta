@@ -31,6 +31,7 @@ const rollupMigration = await readFile(
 
 const campaignA = "00000000-0000-0000-0000-000000000101";
 const campaignB = "00000000-0000-0000-0000-000000000102";
+const campaignC = "00000000-0000-0000-0000-000000000103";
 const recipientA = "00000000-0000-0000-0000-000000000201";
 const recipientB = "00000000-0000-0000-0000-000000000202";
 const oldRecipient = "00000000-0000-0000-0000-000000000203";
@@ -95,7 +96,8 @@ before(async () => {
   await db.exec(`
     INSERT INTO campanha(id,status) VALUES
       ('${campaignA}','enviando'),
-      ('${campaignB}','concluida');
+      ('${campaignB}','concluida'),
+      ('${campaignC}','cancelada');
     INSERT INTO destinatario(
       id,campanha_id,email,status,is_lembrete,enviado_em,entregue_em,resend_email_id
     ) VALUES
@@ -129,8 +131,8 @@ after(() => db.close());
 
 test("migration seeds one cache row per campaign and send type", async () => {
   assert.ok(verification);
-  assert.equal(Number(verification.campaign_cache_rows), 4);
-  assert.equal(Number(verification.expected_campaign_rows), 4);
+  assert.equal(Number(verification.campaign_cache_rows), 6);
+  assert.equal(Number(verification.expected_campaign_rows), 6);
   assert.equal(Number(verification.reputation_cache_rows), 1);
   assert.equal(Number(verification.campaign_value_mismatches), 0);
   assert.equal(Number(verification.reputation_value_mismatches), 0);
@@ -147,6 +149,8 @@ test("migration seeds one cache row per campaign and send type", async () => {
       [campaignA, true],
       [campaignB, false],
       [campaignB, true],
+      [campaignC, false],
+      [campaignC, true],
     ],
   );
   assert.ok(rows.every((row) => row.calculado_em != null));
@@ -368,6 +372,6 @@ test("timing verification reports typical and full cycles in one final result", 
     "ciclo_completo",
   ]);
   assert.equal(Number(timing[0].campanhas), 1);
-  assert.equal(Number(timing[1].campanhas), 2);
+  assert.equal(Number(timing[1].campanhas), 3);
   assert.ok(timing.every((row) => Number(row.total_ms) >= 0));
 });

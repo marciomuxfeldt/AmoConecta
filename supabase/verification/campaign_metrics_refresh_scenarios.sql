@@ -14,7 +14,7 @@ CREATE TEMP TABLE campaign_metrics_refresh_timing (
 DO $measure_campaign_metrics_refresh$
 DECLARE
   v_all_ids uuid[];
-  v_not_completed_ids uuid[];
+  v_non_terminal_ids uuid[];
   v_reminder_ids uuid[];
   v_started_at timestamptz;
   v_scenario_started_at timestamptz;
@@ -29,10 +29,12 @@ BEGIN
   SELECT
     COALESCE(array_agg(id ORDER BY id), '{}'::uuid[]),
     COALESCE(
-      array_agg(id ORDER BY id) FILTER (WHERE status <> 'concluida'),
+      array_agg(id ORDER BY id) FILTER (
+        WHERE status NOT IN ('concluida', 'cancelada')
+      ),
       '{}'::uuid[]
     )
-  INTO v_all_ids, v_not_completed_ids
+  INTO v_all_ids, v_non_terminal_ids
   FROM public.campanha;
 
   -- Full cycle: all campaigns, including campaigns due only every six hours.
@@ -115,7 +117,7 @@ BEGIN
     v_reminder_campaign_count
   );
 
-  -- Typical cycle: only campaigns not concluded; skips reminder rollups when
+  -- Typical cycle: only non-terminal campaigns; skips reminder rollups when
   -- that campaign has no recipient with is_lembrete=true.
   v_scenario_started_at := clock_timestamp();
 
@@ -125,7 +127,7 @@ BEGIN
     '{}'::uuid[]
   )
   INTO v_reminder_ids
-  FROM unnest(v_not_completed_ids) AS campaign_ids(campaign_id)
+  FROM unnest(v_non_terminal_ids) AS campaign_ids(campaign_id)
   WHERE EXISTS (
     SELECT 1
     FROM public.destinatario AS recipient
@@ -136,13 +138,13 @@ BEGIN
     0,
     (extract(epoch FROM clock_timestamp() - v_started_at) * 1000)::bigint
   );
-  v_campaign_count := cardinality(v_not_completed_ids);
+  v_campaign_count := cardinality(v_non_terminal_ids);
   v_reminder_campaign_count := cardinality(v_reminder_ids);
 
   v_started_at := clock_timestamp();
   IF v_campaign_count > 0 THEN
     SELECT count(*) INTO v_row_count
-    FROM public.campaign_email_rollups(v_not_completed_ids, false);
+    FROM public.campaign_email_rollups(v_non_terminal_ids, false);
   ELSE
     v_row_count := 0;
   END IF;

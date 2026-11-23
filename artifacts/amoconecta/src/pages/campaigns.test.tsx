@@ -2,13 +2,18 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CampaignRecipientSummary } from "@workspace/api-client-react";
+import {
+  CampaignStatus,
+  type CampaignRecipientSummary,
+} from "@workspace/api-client-react";
 import type { EmailBlock } from "@workspace/email-template";
 import {
   campaignCancelSuccessMessage,
+  campaignMetricFreshnessWarnAfterMs,
   ImportPanel,
   RecipientSummaryPanel,
 } from "./campaigns";
+import { TERMINAL_CAMPAIGN_METRICS_WARN_AFTER_MS } from "../components/MetricFreshness";
 import { creditContentWarning } from "../lib/credit-content-warning";
 
 const campaignId = "campaign-under-test";
@@ -329,6 +334,19 @@ describe("campaign cancellation feedback", () => {
     expect(campaignCancelSuccessMessage("cancelada")).toContain(
       "estado terminal",
     );
+  });
+});
+
+describe("campaign metric freshness cadence", () => {
+  it.each([
+    [CampaignStatus.concluida, TERMINAL_CAMPAIGN_METRICS_WARN_AFTER_MS],
+    [CampaignStatus.cancelada, TERMINAL_CAMPAIGN_METRICS_WARN_AFTER_MS],
+    [CampaignStatus.rascunho, undefined],
+    [CampaignStatus.agendada, undefined],
+    [CampaignStatus.enviando, undefined],
+    [CampaignStatus.pausada, undefined],
+  ])("maps status %s to its matching freshness warning", (status, expected) => {
+    expect(campaignMetricFreshnessWarnAfterMs(status)).toBe(expected);
   });
 });
 

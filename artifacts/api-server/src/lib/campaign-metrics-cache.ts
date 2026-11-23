@@ -1,11 +1,16 @@
 import { supabaseAdminClient } from "./supabase";
 
 export const CAMPAIGN_METRICS_REPUTATION_REFRESH_INTERVAL_MS = 3 * 60_000;
-export const CAMPAIGN_METRICS_ACTIVE_ROLLUP_REFRESH_INTERVAL_MS = 10 * 60_000;
+export const CAMPAIGN_METRICS_NON_TERMINAL_ROLLUP_REFRESH_INTERVAL_MS = 10 * 60_000;
 export const CAMPAIGN_METRICS_COMPLETED_ROLLUP_REFRESH_INTERVAL_MS = 6 * 60 * 60_000;
 export const CAMPAIGN_WORKER_CYCLE_BUDGET_MS = 60_000;
 export const CAMPAIGN_METRICS_REFRESH_BUDGET_MS = 45_000;
 export const CAMPAIGN_METRICS_REFRESH_HEADROOM_MS = 5_000;
+
+const TERMINAL_CAMPAIGN_STATUSES: ReadonlySet<string> = new Set([
+  "concluida",
+  "cancelada",
+]);
 
 type CampaignEmailRollup = {
   campanha_id: string;
@@ -120,9 +125,9 @@ export async function refreshCampaignMetricsCache(
   const rollupCache = getRollupCache(cachedRollups);
   const now = Date.now();
   const campaignsToRefresh = campaigns.filter((campaign) => {
-    const refreshIntervalMs = campaign.status === "concluida"
+    const refreshIntervalMs = TERMINAL_CAMPAIGN_STATUSES.has(campaign.status)
       ? CAMPAIGN_METRICS_COMPLETED_ROLLUP_REFRESH_INTERVAL_MS
-      : CAMPAIGN_METRICS_ACTIVE_ROLLUP_REFRESH_INTERVAL_MS;
+      : CAMPAIGN_METRICS_NON_TERMINAL_ROLLUP_REFRESH_INTERVAL_MS;
     return [false, true].some((isReminder) =>
       !isFresh(
         rollupCache.get(`${campaign.id}:${isReminder}`),

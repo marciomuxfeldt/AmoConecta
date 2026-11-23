@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Clock3 } from "lucide-react";
 
 const STALE_AFTER_MS = 15 * 60_000;
-export const COMPLETED_CAMPAIGN_METRICS_WARN_AFTER_MS =
+export const TERMINAL_CAMPAIGN_METRICS_WARN_AFTER_MS =
   6 * 60 * 60_000 + STALE_AFTER_MS;
 
 function relativeAge(ageMs: number): string {
