@@ -41,7 +41,7 @@ CREATE OR REPLACE FUNCTION pg_temp.campaign_email_rollups_previous(
 )
 LANGUAGE sql STABLE SET search_path=public AS $$
   WITH facts AS (
-    SELECT d.campanha_id, public.normalize_email(d.email), 1 AS recipients,
+    SELECT d.campanha_id, public.normalize_email(d.email) AS email, 1 AS recipients,
       d.enviado_em IS NOT NULL OR d.status IN ('enviado','entregue','aberto','clicado','bounce') AS sent,
       d.entregue_em IS NOT NULL OR d.status IN ('entregue','aberto','clicado') AS delivered,
       d.aberto_em IS NOT NULL AS opened, d.clicado_em IS NOT NULL AS clicked,
@@ -51,7 +51,7 @@ LANGUAGE sql STABLE SET search_path=public AS $$
     WHERE d.campanha_id=ANY(p_campaign_ids) AND d.is_lembrete=p_is_reminder
       AND nullif(public.normalize_email(d.email),'') IS NOT NULL
     UNION ALL
-    SELECT e.campanha_id, public.normalize_email(e.email), 0,
+    SELECT e.campanha_id, public.normalize_email(e.email) AS email, 0,
       e.tipo='email.sent',
       e.tipo IN ('email.delivered','email.opened','email.clicked','email.complained'),
       e.tipo='email.opened', e.tipo='email.clicked', e.tipo='email.bounced',
@@ -183,9 +183,9 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public AS $$
   FROM contacts c GROUP BY c.campanha_id;
 $$;
 
--- One event aggregation replaces two event lookups per recipient. UNION ALL
--- retains both original match keys; bool_or makes a double key match harmless.
--- Existing indexes on (destinatario_id,tipo) and resend_email_id are reused.
+-- One aggregated join replaces the two correlated EXISTS lookups per recipient.
+-- The OR preserves both match keys; existing recipient-id and resend-id indexes
+-- are reused, and a row matching both keys is joined only once.
 CREATE OR REPLACE FUNCTION public.account_campaign_reputation_counts_14d()
 RETURNS jsonb
 LANGUAGE sql
@@ -203,27 +203,17 @@ AS $$
     WHERE d.enviado_em >= b.periodo_inicio
       AND d.enviado_em < b.periodo_fim
   ),
-  matched_events AS (
-    SELECT d.id, e.tipo, e.bounce_permanente
-    FROM cohort d
-    JOIN public.evento_email e ON e.destinatario_id = d.id
-    WHERE e.tipo IN ('email.bounced','email.complained')
-
-    UNION ALL
-
-    SELECT d.id, e.tipo, e.bounce_permanente
-    FROM cohort d
-    JOIN public.evento_email e ON e.resend_email_id = d.resend_email_id
-    WHERE d.resend_email_id IS NOT NULL
-      AND e.tipo IN ('email.bounced','email.complained')
-  ),
   recipient_event_flags AS (
     SELECT
-      id,
-      bool_or(tipo = 'email.bounced' AND bounce_permanente IS TRUE) AS bounced_permanently,
-      bool_or(tipo = 'email.complained') AS complained
-    FROM matched_events
-    GROUP BY id
+      d.id,
+      bool_or(e.tipo = 'email.bounced' AND e.bounce_permanente IS TRUE) AS bounced_permanently,
+      bool_or(e.tipo = 'email.complained') AS complained
+    FROM cohort d
+    LEFT JOIN public.evento_email e
+      ON (e.destinatario_id = d.id
+        OR (d.resend_email_id IS NOT NULL AND e.resend_email_id = d.resend_email_id))
+      AND e.tipo IN ('email.bounced','email.complained')
+    GROUP BY d.id
   ),
   totals AS (
     SELECT
