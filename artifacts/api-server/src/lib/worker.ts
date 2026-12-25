@@ -896,7 +896,7 @@ export async function processDueCampaigns(): Promise<number> {
     return 0;
   }
 
-  const cycleStartedAt = Date.now();
+  let campaignMetricsRefresh: Promise<void> | null = null;
   try {
     await processPendingEmailEvents();
     await refreshChronicDisengagementIfDue();
@@ -907,6 +907,27 @@ export async function processDueCampaigns(): Promise<number> {
       .select("id,status,agendada_para")
       .in("status", ["agendada", "enviando"]);
     if (error) throw error;
+
+    // Start a separately budgeted refresh before campaign work. It can run
+    // alongside sends, and its timeout is measured from this stage, not from
+    // time already spent elsewhere in the worker cycle.
+    campaignMetricsRefresh = (async () => {
+      try {
+        const refreshResult = await refreshCampaignMetricsCache(Date.now());
+        if (refreshResult.status === "skipped") {
+          logger.info(
+            { reason: refreshResult.reason },
+            "AmoConecta campaign metrics cache refresh skipped",
+          );
+        }
+      } catch (error) {
+        logger.warn(
+          { technicalError: getTechnicalError(error) },
+          "AmoConecta campaign metrics cache refresh failed",
+        );
+      }
+    })();
+
     let processed = 0;
     for (const campaign of data ?? []) {
       if (
@@ -932,22 +953,19 @@ export async function processDueCampaigns(): Promise<number> {
     }
     // Complete scheduled sends and reminders before using the cycle for validation.
     await processCampaignEmailValidationJobs();
+    await campaignMetricsRefresh;
+    return processed;
+  } finally {
     try {
-      const refreshResult = await refreshCampaignMetricsCache(cycleStartedAt);
-      if (refreshResult.status === "skipped") {
-        logger.info(
-          { reason: refreshResult.reason },
-          "AmoConecta campaign metrics cache refresh skipped",
-        );
-      }
+      // Do not release the global lease while a timed metrics request is still
+      // settling; refresh failures are already contained above.
+      await campaignMetricsRefresh;
     } catch (error) {
       logger.warn(
         { technicalError: getTechnicalError(error) },
         "AmoConecta campaign metrics cache refresh failed",
       );
     }
-    return processed;
-  } finally {
     try {
       await releaseWorkerLock(lockLease);
     } catch (error) {
