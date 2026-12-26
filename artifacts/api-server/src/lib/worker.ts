@@ -200,7 +200,7 @@ export async function releaseWorkerLock(lease: WorkerLockLease): Promise<void> {
   const { data, error } = await supabaseAdminClient().rpc(
     WORKER_LOCK_RELEASE_RPC,
     { p_chave: lease.key, p_token: lease.token },
-  );
+  ).abortSignal(AbortSignal.timeout(5_000));
   if (error) {
     if (isMissingWorkerLockRpc(error)) {
       throw new WorkerConfigurationError(
@@ -896,7 +896,9 @@ export async function processDueCampaigns(): Promise<number> {
     return 0;
   }
 
+  const cycleStartedAt = Date.now();
   let campaignMetricsRefresh: Promise<void> | null = null;
+  let lockReleased = false;
   try {
     await processPendingEmailEvents();
     await refreshChronicDisengagementIfDue();
@@ -913,11 +915,23 @@ export async function processDueCampaigns(): Promise<number> {
     // time already spent elsewhere in the worker cycle.
     campaignMetricsRefresh = (async () => {
       try {
+        const refreshStartedAt = Date.now();
         const refreshResult = await refreshCampaignMetricsCache(Date.now());
         if (refreshResult.status === "skipped") {
           logger.info(
             { reason: refreshResult.reason },
             "AmoConecta campaign metrics cache refresh skipped",
+          );
+        } else {
+          logger.info(
+            {
+              campaigns: refreshResult.campaigns,
+              rollupsPersisted: refreshResult.rollupsPersisted,
+              reputationPersisted: refreshResult.reputationPersisted,
+              failures: refreshResult.failures,
+              durationMs: Math.max(0, Date.now() - refreshStartedAt),
+            },
+            "AmoConecta campaign metrics cache refresh finished",
           );
         }
       } catch (error) {
@@ -968,6 +982,7 @@ export async function processDueCampaigns(): Promise<number> {
     }
     try {
       await releaseWorkerLock(lockLease);
+      lockReleased = true;
     } catch (error) {
       logger.error(
         {
@@ -977,6 +992,14 @@ export async function processDueCampaigns(): Promise<number> {
         "AmoConecta worker failed to release the global lock",
       );
     }
+    logger.info(
+      {
+        lockKey: WORKER_LOCK_KEY,
+        durationMs: Math.max(0, Date.now() - cycleStartedAt),
+        lockReleased,
+      },
+      "AmoConecta worker cycle ended",
+    );
   }
 }
 

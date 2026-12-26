@@ -11,6 +11,7 @@ import { getTechnicalError } from "./lib/technical-error";
 import { readWorkerBuildIdentity } from "./lib/worker-build";
 
 async function main(): Promise<void> {
+  const workerStartedAt = Date.now();
   try {
     logger.info(
       { process: "worker", ...readWorkerBuildIdentity(new URL(import.meta.url)) },
@@ -30,7 +31,10 @@ async function main(): Promise<void> {
     "AmoConecta worker required Secrets check",
   );
   const processed = await processDueCampaigns();
-  logger.info({ processed }, "AmoConecta worker finished");
+  logger.info(
+    { processed, durationMs: Math.max(0, Date.now() - workerStartedAt) },
+    "AmoConecta worker finished",
+  );
 }
 
 main().catch((error) => {
